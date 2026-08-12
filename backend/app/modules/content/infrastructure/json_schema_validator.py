@@ -9,12 +9,13 @@ from jsonschema import Draft202012Validator
 
 from app.modules.content.domain.schema_validation import ContentSchemaValidator
 from app.modules.content.errors import ContentSchemaValidationError
+from app.repository_resources import resolve_repository_resource
 
 
 def _get_portfolio_schema_path() -> Path:
     """Возвращает путь к versioned schema из корня монорепозитория."""
 
-    return Path(__file__).resolve().parents[5] / "schemas" / "portfolio.v1.schema.json"
+    return resolve_repository_resource("schemas/portfolio.v1.schema.json")
 
 
 class JsonSchemaContentValidator(ContentSchemaValidator):

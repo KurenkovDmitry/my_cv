@@ -158,7 +158,7 @@ def test_field_patch_can_merge_list_without_deleting_current_values() -> None:
             {
                 "path": highlights_review["path"],
                 "operation": "merge",
-                "value": ["Подменённое значение"],
+                "value": ["Общее достижение", "Новое достижение"],
             },
         ],
     )

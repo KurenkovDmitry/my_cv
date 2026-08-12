@@ -9,12 +9,13 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.modules.content.domain.entities import PortfolioSnapshotRecord
+from app.repository_resources import resolve_repository_resource
 
 
 def _get_preview_json_path() -> Path:
     """Возвращает путь к единому preview JSON, собранному из резюме."""
 
-    return Path(__file__).resolve().parents[5] / "content" / "generated" / "portfolio.preview.json"
+    return resolve_repository_resource("content/generated/portfolio.preview.json")
 
 
 @lru_cache(maxsize=1)
