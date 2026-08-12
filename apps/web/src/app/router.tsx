@@ -1,4 +1,5 @@
 import { Route, Routes } from "react-router-dom";
+import { NotFoundPage } from "@portfolio/modules/not-found";
 import { ProfilePage } from "@portfolio/modules/profile";
 import { ProjectsPage } from "@portfolio/modules/projects";
 import type { ProfileHeroViewModel } from "@portfolio/modules/profile";
@@ -12,6 +13,7 @@ interface AppRouterProps {
   content: PortfolioContent;
   heroViewModel: ProfileHeroViewModel;
   projectCards: ProjectCardViewModel[];
+  focusNotFoundHeading: boolean;
   onSpeakSummary: () => void;
   onExploreProjects: () => void;
 }
@@ -25,6 +27,7 @@ export function AppRouter({
   content,
   heroViewModel,
   projectCards,
+  focusNotFoundHeading,
   onSpeakSummary,
   onExploreProjects,
 }: AppRouterProps) {
@@ -47,6 +50,15 @@ export function AppRouter({
       <Route
         path="/projects"
         element={<ProjectsPage regionalLocale={regionalLocale} projects={projectCards} />}
+      />
+      <Route
+        path="*"
+        element={(
+          <NotFoundPage
+            localeCode={localeCode}
+            focusHeading={focusNotFoundHeading}
+          />
+        )}
       />
     </Routes>
   );

@@ -12,7 +12,9 @@
   - умеет ручной `workflow_dispatch` для первого bootstrap пустого сервера;
   - собирает production-образы `api` и `nginx`;
   - переносит их на сервер по SSH;
-  - поднимает `postgres`, `redis`, `api`, `nginx`, миграции и grants;
+  - поднимает `postgres`, `redis`, `api`, `nginx`, применяет все идемпотентные SQL-миграции, обновляет grants и в откатываемой транзакции проверяет runtime-запись во все partitioned-таблицы;
+  - сверяет единый набор share-метаданных на `/`, `/projects` и неизвестном маршруте, UTF-8, HTML no-cache и фактический image Content-Type;
+  - возвращает SPA shell со статусом `404` для неизвестных URL; каждый новый публичный client route нужно одновременно добавить в registry Nginx-шаблонов;
   - выпускает Let's Encrypt сертификат для `kurenkovdmitrii.ru`;
   - ставит `systemd`-timer на автоматический renewal.
 

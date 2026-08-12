@@ -22,6 +22,7 @@
       "@portfolio/modules/profile": ["modules/profile/index.ts"],
       "@portfolio/modules/projects": ["modules/projects/index.ts"],
       "@portfolio/modules/localization": ["modules/localization/index.ts"],
+      "@portfolio/modules/not-found": ["modules/not-found/index.ts"],
       "@portfolio/modules/themes": ["modules/themes/index.ts"],
       "@portfolio/modules/analytics": ["modules/analytics/index.ts"],
       "@portfolio/modules/consent": ["modules/consent/index.ts"]

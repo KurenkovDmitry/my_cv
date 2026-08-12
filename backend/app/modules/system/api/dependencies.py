@@ -2,13 +2,14 @@
 
 from functools import lru_cache
 
-from fastapi import Depends
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.config.settings import get_settings
 from app.database.session import get_read_database_session, get_write_database_session
 from app.modules.content.domain.asset_storage import ContentAssetStorage
-from app.modules.content.infrastructure.dependencies import get_content_asset_storage
+from app.modules.content.domain.schema_validation import ContentSchemaValidator
+from app.modules.content.infrastructure.dependencies import (
+    get_content_asset_storage,
+    get_content_schema_validator,
+)
 from app.modules.content.infrastructure.sqlalchemy_repository import SqlAlchemyContentRepository
 from app.modules.system.application.admin_service import SystemAdminService
 from app.modules.system.application.compare_service import SystemCompareService
@@ -18,12 +19,16 @@ from app.modules.system.domain.diff_engine import ContentDiffEngine
 from app.modules.system.domain.storage import BackupBundleStorage, ImportCandidateStorage
 from app.modules.system.infrastructure.content_diff_engine import NativeContentDiffEngine
 from app.modules.system.infrastructure.local_backup_storage import LocalBackupBundleStorage
-from app.modules.system.infrastructure.local_import_candidate_storage import LocalImportCandidateStorage
+from app.modules.system.infrastructure.local_import_candidate_storage import (
+    LocalImportCandidateStorage,
+)
 from app.modules.system.infrastructure.preview_repository import InMemorySystemRepository
 from app.modules.system.infrastructure.sqlalchemy_repository import (
     FallbackSystemRepository,
     SqlAlchemySystemRepository,
 )
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @lru_cache(maxsize=1)
@@ -95,6 +100,7 @@ def get_system_admin_service(
     import_candidate_storage: ImportCandidateStorage = Depends(get_import_candidate_storage),
     resume_import_converter: ResumeImportConverter = Depends(get_resume_import_converter),
     content_asset_storage: ContentAssetStorage = Depends(get_content_asset_storage),
+    content_schema_validator: ContentSchemaValidator = Depends(get_content_schema_validator),
 ) -> SystemAdminService:
     """Собирает system-admin service для backup/download/delete и import upload сценариев."""
 
@@ -106,4 +112,5 @@ def get_system_admin_service(
         import_candidate_storage=import_candidate_storage,
         resume_import_converter=resume_import_converter,
         asset_storage=content_asset_storage,
+        content_schema_validator=content_schema_validator,
     )

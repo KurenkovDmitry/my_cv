@@ -78,6 +78,98 @@ class ImportCandidateMutationResponse(BaseModel):
     item: ImportCandidateResponseItem
 
 
+class ImportReportSourceResponse(BaseModel):
+    """Защищённая ссылка на источник без содержимого CV."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    file_name: str = Field(alias="fileName")
+    format: str
+    digest_sha256: str = Field(alias="digestSha256")
+    protected_reference: str = Field(alias="protectedReference")
+
+
+class ImportReportIssueResponse(BaseModel):
+    """Одно предупреждение, отсутствие, конфликт или validation error."""
+
+    code: str
+    message: str
+    path: str | None = None
+    details: dict[str, object] = Field(default_factory=dict)
+
+
+class ImportReportFieldConfidenceResponse(BaseModel):
+    """Уровень уверенности для конкретного JSON-пути."""
+
+    path: str
+    score: float = Field(ge=0.0, le=1.0)
+    basis: str
+
+
+class ImportReportConfidenceResponse(BaseModel):
+    """Общий и полевой confidence результата импорта."""
+
+    overall: float = Field(ge=0.0, le=1.0)
+    fields: list[ImportReportFieldConfidenceResponse]
+
+
+class ImportReportProvenanceResponse(BaseModel):
+    """Источник одного импортированного значения без копирования текста."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    source_kind: str = Field(alias="sourceKind")
+    source_section: str = Field(alias="sourceSection")
+    source_reference: str = Field(alias="sourceReference")
+
+
+class ImportReportComparisonResponse(BaseModel):
+    """Защищённое current/imported сравнение и решение пользователя."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    change_kind: str = Field(alias="changeKind")
+    current: Any = None
+    imported: Any = None
+    applied: Any = None
+    decision: str
+    status: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    provenance: dict[str, object] | None = None
+
+
+class ImportReportResponse(BaseModel):
+    """Полный версионированный Import Report одного staged candidate."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    report_version: str = Field(alias="reportVersion")
+    report_id: str = Field(alias="reportId")
+    source: ImportReportSourceResponse
+    base_version: str | None = Field(alias="baseVersion")
+    detected_layout: str = Field(alias="detectedLayout")
+    detected_sections: list[str] = Field(alias="detectedSections")
+    found_sections: list[str] = Field(alias="foundSections")
+    missing_fields: list[ImportReportIssueResponse] = Field(alias="missingFields")
+    conflicts: list[ImportReportIssueResponse]
+    confidence: ImportReportConfidenceResponse
+    provenance: list[ImportReportProvenanceResponse]
+    comparisons: list[ImportReportComparisonResponse]
+    warnings: list[ImportReportIssueResponse]
+    validation_errors: list[ImportReportIssueResponse] = Field(alias="validationErrors")
+    status: str | None = None
+    result_version: str | None = Field(default=None, alias="resultVersion")
+
+
+class ImportCandidateReportResponse(BaseModel):
+    """Ответ защищённого endpoint-а полного Import Report."""
+
+    item: ImportCandidateResponseItem
+    report: ImportReportResponse
+
+
 class ImportCandidateFieldReviewItem(BaseModel):
     """Одно изменение поля между текущим draft и import candidate."""
 
@@ -92,6 +184,7 @@ class ImportCandidateFieldReviewItem(BaseModel):
     has_candidate_value: bool = Field(alias="hasCandidateValue")
     current_value: Any = Field(alias="currentValue")
     candidate_value: Any = Field(alias="candidateValue")
+    can_merge: bool = Field(alias="canMerge")
 
 
 class ImportCandidateFieldReviewResponse(BaseModel):
@@ -145,6 +238,9 @@ class ImportCandidateApplyResponse(BaseModel):
     replace_mode: str = Field(alias="replaceMode")
     applied_sections: list[str] = Field(alias="appliedSections")
     applied_fields: list[str] = Field(alias="appliedFields")
+    report_id: str = Field(alias="reportId")
+    result_version: str = Field(alias="resultVersion")
+    request_id: str | None = Field(alias="requestId")
 
 
 class ContentDiffResponse(BaseModel):

@@ -41,20 +41,13 @@ def create_base_portfolio_payload(
                 "ru": location_ru,
                 "en": location_en,
             },
+            "avatarAsset": "",
         },
         "education": [],
         "projects": [],
         "experience": [],
         "skills": {
-            "focusAreas": [
-                "System analysis",
-                "Highload architecture",
-                "Microservices",
-                "Backend platform engineering",
-                "Admin panels",
-                "Data modeling",
-                "CI/CD",
-            ],
+            "focusAreas": [],
         },
         "themes": {
             "active": "engineering-blueprint",
@@ -113,5 +106,6 @@ def create_base_portfolio_payload(
                 "ru": display_name_ru or "Импортированное резюме",
                 "en": display_name_en or "Imported resume",
             },
+            "openGraphImage": "",
         },
     }

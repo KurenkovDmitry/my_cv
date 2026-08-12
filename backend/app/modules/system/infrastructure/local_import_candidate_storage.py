@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +13,7 @@ from uuid import uuid4
 
 from app.config.settings import Settings
 from app.modules.system.domain.storage import ImportCandidateStorage, StoredBundleDocument
+from app.modules.system.errors import ImportCandidateIntegrityError
 
 
 class LocalImportCandidateStorage(ImportCandidateStorage):
@@ -59,11 +61,20 @@ class LocalImportCandidateStorage(ImportCandidateStorage):
 
         await asyncio.to_thread(absolute_path.unlink)
 
-    async def load_candidate_document(self, storage_path: str) -> dict[str, Any]:
-        """Загружает исходный JSON-документ staged import candidate."""
+    async def load_candidate_document(
+        self,
+        storage_path: str,
+        *,
+        expected_checksum_sha256: str,
+    ) -> dict[str, Any]:
+        """Загружает JSON только при совпадении файла с checksum из PostgreSQL."""
 
         absolute_path = await self._resolve_candidate_path(storage_path)
         document_bytes = await asyncio.to_thread(absolute_path.read_bytes)
+        actual_checksum_sha256 = hashlib.sha256(document_bytes).hexdigest()
+        if not hmac.compare_digest(actual_checksum_sha256, expected_checksum_sha256.casefold()):
+            raise ImportCandidateIntegrityError()
+
         loaded_document = json.loads(document_bytes.decode("utf-8"))
         if not isinstance(loaded_document, dict):
             raise ValueError("Import candidate document must be a JSON object.")

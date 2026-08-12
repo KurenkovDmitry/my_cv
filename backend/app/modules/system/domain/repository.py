@@ -19,9 +19,13 @@ class SystemStateNotFoundError(LookupError):
 class BackupArtifactNotFoundError(LookupError):
     """Сигнализирует, что backup-артефакт не найден в registry."""
 
+    code = "BACKUP_ARTIFACT_NOT_FOUND"
+
 
 class ImportCandidateNotFoundError(LookupError):
     """Сигнализирует, что staged import candidate не найден."""
+
+    code = "IMPORT_CANDIDATE_NOT_FOUND"
 
 
 class SystemRepository(Protocol):
@@ -93,8 +97,17 @@ class SystemMutationRepository(Protocol):
         parse_status: str,
         created_by_actor: str,
         review_summary: dict[str, object],
+        import_report: dict[str, object],
     ) -> ImportCandidateRecord:
         """Регистрирует новый staged import candidate в PostgreSQL."""
+
+    async def update_import_candidate_report(
+        self,
+        import_candidate_id: str,
+        *,
+        import_report: dict[str, object],
+    ) -> ImportCandidateRecord:
+        """Обновляет защищённый report в текущей транзакции применения."""
 
     async def mark_pending_import_candidate(
         self,

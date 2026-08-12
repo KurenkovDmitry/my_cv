@@ -1,11 +1,10 @@
-"""Router агрегированной обезличенной аналитики."""
+"""Публичный router приёма обезличенных событий аналитики."""
 
 from fastapi import APIRouter, Depends, Request
 
 from app.config.settings import Settings, get_settings
 from app.modules.analytics.api.dependencies import (
     get_analytics_event_service,
-    get_analytics_summary_service,
 )
 from app.modules.analytics.api.requests import (
     SectionClickEventIngestRequest,
@@ -15,22 +14,12 @@ from app.modules.analytics.api.requests import (
 from app.modules.analytics.api.responses import (
     AnalyticsEventIngestResponse,
     AnalyticsEventResultResponse,
-    AnalyticsSummaryResponse,
 )
 from app.modules.analytics.api.traffic_filter import resolve_analytics_ignore_reason
 from app.modules.analytics.application.service import AnalyticsService
 from app.modules.authentication.application.admin_session_service import get_admin_session_service
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
-
-
-@router.get("/summary", response_model=AnalyticsSummaryResponse)
-async def get_analytics_summary(
-    analytics_service: AnalyticsService = Depends(get_analytics_summary_service),
-) -> AnalyticsSummaryResponse:
-    """Возвращает admin snapshot обезличенной аналитики и all-time total-метрики."""
-
-    return AnalyticsSummaryResponse(snapshot=await analytics_service.get_dashboard_snapshot())
 
 
 @router.post("/events/session", response_model=AnalyticsEventIngestResponse)

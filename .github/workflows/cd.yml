@@ -14,7 +14,7 @@ on:
         default: false
         type: boolean
       run_database_maintenance:
-        description: "Allow explicit PostgreSQL/Redis maintenance: startup checks, grants refresh and schema migrations."
+        description: "Allow explicit PostgreSQL role bootstrap; idempotent schema migrations run on every deploy."
         required: true
         default: false
         type: boolean

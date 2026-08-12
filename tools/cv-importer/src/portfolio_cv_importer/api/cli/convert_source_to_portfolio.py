@@ -18,6 +18,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     argument_parser.add_argument("source_path", type=Path)
     argument_parser.add_argument("target_path", type=Path)
+    argument_parser.add_argument(
+        "--report-path",
+        type=Path,
+        default=None,
+        help="Optional destination for portfolio.import.report.json.",
+    )
     return argument_parser
 
 
@@ -30,6 +36,7 @@ def main() -> int:
         ConvertSourceToPortfolioCommand(
             source_path=parsed_arguments.source_path,
             target_path=parsed_arguments.target_path,
+            report_path=parsed_arguments.report_path,
         ),
     )
     return 0

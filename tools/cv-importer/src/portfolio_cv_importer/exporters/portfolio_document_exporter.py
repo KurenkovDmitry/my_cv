@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from portfolio_cv_importer.domain.constants import (
     PORTFOLIO_BUNDLE_VERSION,
     PORTFOLIO_VERSION,
     RESUME_EXPORT_SECTION_TITLES,
 )
+from portfolio_cv_importer.domain.models import ImportReport
 from portfolio_cv_importer.errors import InvalidPortfolioDocumentError
+
+
+def export_import_report_json(import_report: ImportReport) -> str:
+    """Сериализует структурированный report отдельным JSON-артефактом."""
+
+    return json.dumps(import_report.to_dict(), ensure_ascii=False, indent=2) + "\n"
 
 
 def export_portfolio_json(payload: dict[str, object]) -> str:
@@ -24,7 +31,7 @@ def export_portfolio_bundle(payload: dict[str, object]) -> str:
     """Сериализует `portfolio.v1` в export/import bundle."""
 
     validate_portfolio_payload(payload)
-    exported_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    exported_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     bundle_payload = {
         "bundleVersion": PORTFOLIO_BUNDLE_VERSION,
         "exportedAt": exported_at,

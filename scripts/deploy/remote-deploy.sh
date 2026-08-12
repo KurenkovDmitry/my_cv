@@ -208,6 +208,117 @@ wait_for_internal_http() {
   return 1
 }
 
+verify_public_social_metadata() {
+  social_resolve_rule="${TARGET_DOMAIN_NAME}:443:127.0.0.1"
+  social_root_url="https://${TARGET_DOMAIN_NAME}/"
+  social_projects_url="https://${TARGET_DOMAIN_NAME}/projects"
+  social_unknown_url="https://${TARGET_DOMAIN_NAME}/__social-preview-smoke-missing__"
+  social_curl_user_agent="Mozilla/5.0 (compatible; PortfolioLinkPreviewSmoke/1.0)"
+  social_root_html="$(curl --fail --silent --show-error --user-agent "${social_curl_user_agent}" --resolve "${social_resolve_rule}" "${social_root_url}")"
+  social_projects_html="$(curl --fail --silent --show-error --user-agent "${social_curl_user_agent}" --resolve "${social_resolve_rule}" "${social_projects_url}")"
+  social_unknown_response="$(curl --silent --show-error --user-agent "${social_curl_user_agent}" --resolve "${social_resolve_rule}" --write-out '\n%{http_code}' "${social_unknown_url}")"
+  social_unknown_status="$(printf '%s' "${social_unknown_response}" | tail -n 1)"
+  social_unknown_html="$(printf '%s' "${social_unknown_response}" | sed '$d')"
+  case "${social_unknown_status}" in
+    404) ;;
+    *)
+      echo "Unknown public route returned unexpected HTTP ${social_unknown_status}." >&2
+      return 1
+      ;;
+  esac
+
+  for social_metadata_marker in \
+    'name="description"' \
+    'rel="canonical"' \
+    'rel="image_src"' \
+    'name="thumbnail"' \
+    'property="og:title"' \
+    'property="og:description"' \
+    'property="og:image"' \
+    'name="twitter:card"' \
+    'name="twitter:title"' \
+    'name="twitter:description"' \
+    'name="twitter:image"' \
+    'itemprop="name"' \
+    'itemprop="description"' \
+    'itemprop="image"' \
+    'type="application/ld+json"'; do
+    social_root_marker_count="$(printf '%s' "${social_root_html}" | grep -F -o "${social_metadata_marker}" | wc -l | tr -d ' ')"
+    social_projects_marker_count="$(printf '%s' "${social_projects_html}" | grep -F -o "${social_metadata_marker}" | wc -l | tr -d ' ')"
+    social_unknown_marker_count="$(printf '%s' "${social_unknown_html}" | grep -F -o "${social_metadata_marker}" | wc -l | tr -d ' ')"
+
+    if [ "${social_root_marker_count}" != "1" ] \
+      || [ "${social_projects_marker_count}" != "1" ] \
+      || [ "${social_unknown_marker_count}" != "1" ]; then
+      echo "Social metadata marker ${social_metadata_marker} must occur exactly once on every public route." >&2
+      return 1
+    fi
+  done
+
+  social_metadata_pattern='<meta (property="og:|name="description"|name="thumbnail"|name="twitter:|itemprop=)|<link rel="(canonical|image_src)"|<script type="application/ld\+json">'
+  social_root_meta="$(printf '%s' "${social_root_html}" | grep -E "${social_metadata_pattern}")"
+  social_projects_meta="$(printf '%s' "${social_projects_html}" | grep -E "${social_metadata_pattern}")"
+  social_unknown_meta="$(printf '%s' "${social_unknown_html}" | grep -E "${social_metadata_pattern}")"
+  if [ "${social_root_meta}" != "${social_projects_meta}" ] \
+    || [ "${social_root_meta}" != "${social_unknown_meta}" ]; then
+    echo "Public routes expose different social metadata." >&2
+    return 1
+  fi
+
+  social_root_headers="$(
+    curl --fail --silent --show-error --head --user-agent "${social_curl_user_agent}" \
+      --resolve "${social_resolve_rule}" "${social_root_url}" \
+      | tr -d '\r'
+  )"
+  social_content_type="$(
+    printf '%s' "${social_root_headers}" \
+      | awk -F ': ' 'tolower($1) == "content-type" { print tolower($2); exit }'
+  )"
+  case "${social_content_type}" in
+    text/html*charset=utf-8*) ;;
+    *)
+      echo "Public HTML must declare UTF-8 in Content-Type, got: ${social_content_type}." >&2
+      return 1
+      ;;
+  esac
+
+  social_cache_control="$(
+    printf '%s' "${social_root_headers}" \
+      | awk -F ': ' 'tolower($1) == "cache-control" { print tolower($2); exit }'
+  )"
+  case "${social_cache_control}" in
+    *no-cache*) ;;
+    *)
+      echo "Public HTML must disable stale intermediary caching, got: ${social_cache_control}." >&2
+      return 1
+      ;;
+  esac
+
+  social_preview_url="$(
+    printf '%s' "${social_root_html}" \
+      | sed -n 's/.*property="og:image" content="\([^"]*\)".*/\1/p' \
+      | head -n 1
+  )"
+  if [ -z "${social_preview_url}" ]; then
+    echo "Open Graph preview URL is missing." >&2
+    return 1
+  fi
+
+  social_preview_content_type="$(
+    curl --fail --silent --show-error --user-agent "${social_curl_user_agent}" \
+      --dump-header - --output /dev/null --resolve "${social_resolve_rule}" "${social_preview_url}" \
+      | tr -d '\r' \
+      | awk -F ': ' 'tolower($1) == "content-type" { print tolower($2); exit }'
+  )"
+  case "${social_preview_content_type}" in
+    image/*) ;;
+    *)
+      echo "Open Graph preview must return an image Content-Type, got: ${social_preview_content_type}." >&2
+      return 1
+      ;;
+  esac
+}
+
 describe_service_container() {
   service_name="$1"
   container_id="$(docker_compose ps -q "${service_name}" | head -n 1)"
@@ -316,38 +427,38 @@ run_root docker tag "portfolio-web-nginx:${RELEASE_SHA}" portfolio-web-nginx:cur
 log_step "Preparing runtime service images"
 docker_compose pull grafana certbot
 
+log_step "Starting stateful services"
+if [ "${RECREATE_STATEFUL_SERVICES}" = "true" ]; then
+  docker_compose up -d --force-recreate postgres redis
+else
+  docker_compose up -d --no-recreate postgres redis
+fi
+
+log_step "Waiting for PostgreSQL"
+attempt=1
+while [ "${attempt}" -le 30 ]; do
+  if docker_compose_exec_no_stdin postgres pg_isready -U "${POSTGRES_SUPERUSER_NAME}" -d "${POSTGRES_DB_NAME}" >/dev/null 2>&1; then
+    break
+  fi
+  attempt=$((attempt + 1))
+  sleep 3
+done
+
+if [ "${attempt}" -gt 30 ]; then
+  echo "PostgreSQL did not become ready in time." >&2
+  exit 1
+fi
+
 if should_run_database_maintenance; then
-  log_step "Starting stateful services"
-  if [ "${RECREATE_STATEFUL_SERVICES}" = "true" ]; then
-    docker_compose up -d --force-recreate postgres redis
-  else
-    docker_compose up -d --no-recreate postgres redis
-  fi
-
-  log_step "Waiting for PostgreSQL"
-  attempt=1
-  while [ "${attempt}" -le 30 ]; do
-    if docker_compose_exec_no_stdin postgres pg_isready -U "${POSTGRES_SUPERUSER_NAME}" -d "${POSTGRES_DB_NAME}" >/dev/null 2>&1; then
-      break
-    fi
-    attempt=$((attempt + 1))
-    sleep 3
-  done
-
-  if [ "${attempt}" -gt 30 ]; then
-    echo "PostgreSQL did not become ready in time." >&2
-    exit 1
-  fi
-
   log_step "Applying database grants"
   docker_compose_exec_no_stdin postgres sh /docker-entrypoint-initdb.d/00-bootstrap-app-roles.sh
-
-  log_step "Running database migrations"
-  docker_compose_run_no_stdin api sh /app/scripts/deploy/run-migrations.sh
 else
-  log_step "Skipping database maintenance"
-  echo "Stateful services are left untouched. Deploying api, grafana and nginx against the existing PostgreSQL/Redis instances."
+  log_step "Skipping role bootstrap"
+  echo "Existing PostgreSQL roles are preserved; only idempotent schema migrations and grant refresh will run."
 fi
+
+log_step "Running idempotent database migrations"
+docker_compose_run_no_stdin api sh /app/scripts/deploy/run-migrations.sh
 
 log_step "Deploying application over HTTP"
 replace_services false api grafana
@@ -375,6 +486,7 @@ ENABLE_HTTPS=false docker_compose_run_no_stdin certbot certonly \
 log_step "Deploying application over HTTPS"
 replace_services true nginx
 wait_for_http "https://${TARGET_DOMAIN_NAME}/" --resolve "${TARGET_DOMAIN_NAME}:443:127.0.0.1"
+verify_public_social_metadata
 verify_deployed_release
 
 log_step "Finalizing release"

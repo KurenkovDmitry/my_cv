@@ -147,12 +147,14 @@ export function SettingsPanel({
             description={isRussian ? "Двигаются только поля и кромка листа - текст остаётся стабильным." : "Only the margins and paper edge react; text remains stable."}
             onChange={(checked) => updatePreference("pointerEdges", checked)}
           />
-          <PreferenceToggle
-            checked={preferences.scrollUnroll}
-            title={isRussian ? "Разворачивание при прокрутке" : "Scroll unrolling"}
-            description={isRussian ? "В папирусной теме кромки работают как в раскрывающемся свитке." : "Papyrus edges behave like an opening scroll as you move down the page."}
-            onChange={(checked) => updatePreference("scrollUnroll", checked)}
-          />
+          {themeId === "papyrus-scroll" ? (
+            <PreferenceToggle
+              checked={preferences.scrollUnroll}
+              title={isRussian ? "Разворачивание при прокрутке" : "Scroll unrolling"}
+              description={isRussian ? "В папирусной теме кромки работают как в раскрывающемся свитке." : "Papyrus edges behave like an opening scroll as you move down the page."}
+              onChange={(checked) => updatePreference("scrollUnroll", checked)}
+            />
+          ) : null}
         </fieldset>
 
         <p className="settings-drawer__note">

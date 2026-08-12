@@ -533,6 +533,52 @@ body {
   padding: 0.75rem;
 }
 
+.admin-import-report {
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid rgba(95, 126, 169, 0.2);
+  border-radius: 18px;
+  background: rgba(95, 126, 169, 0.055);
+  padding: 0.9rem;
+}
+
+.admin-import-report__details {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.7);
+  padding: 0.7rem 0.8rem;
+}
+
+.admin-import-report__details > summary {
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-import-report__list {
+  display: grid;
+  gap: 0.55rem;
+  max-height: 360px;
+  margin-top: 0.7rem;
+  overflow: auto;
+}
+
+.admin-import-report__list > div {
+  display: grid;
+  gap: 0.18rem;
+  border-left: 3px solid rgba(95, 126, 169, 0.42);
+  padding: 0.45rem 0.65rem;
+}
+
+.admin-import-report__list span {
+  color: rgba(21, 21, 21, 0.58);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-import-report__list p {
+  margin: 0;
+  line-height: 1.45;
+}
+
 .admin-field-change {
   display: grid;
   gap: 0.75rem;
@@ -554,10 +600,14 @@ body {
   cursor: pointer;
 }
 
-.admin-field-change__choice input {
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-top: 0.15rem;
+.admin-field-change__choice select {
+  min-width: 148px;
+  border: 1px solid rgba(21, 21, 21, 0.16);
+  border-radius: 10px;
+  background: #fff;
+  padding: 0.5rem 0.65rem;
+  color: inherit;
+  font: inherit;
 }
 
 .admin-field-change__choice > span {
@@ -1083,6 +1133,14 @@ body {
 
   .admin-field-change__comparison {
     grid-template-columns: 1fr;
+  }
+
+  .admin-field-change__choice {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-field-change__choice select {
+    width: 100%;
   }
 
   .admin-field-review-toolbar__count {

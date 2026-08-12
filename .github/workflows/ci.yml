@@ -67,11 +67,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "./backend[dev]"
+          python -m pip install ./tools/cv-importer
 
-      - name: Run backend tests
+      - name: Run backend and import tool tests
         run: |
           mkdir -p artifacts/tests
-          python -m pytest backend/tests backend/app/modules --junitxml=artifacts/tests/backend-pytest.xml
+          PYTHONPATH="tools/content-diff-native/python${PYTHONPATH:+:$PYTHONPATH}" \
+            python -m pytest \
+              backend/tests \
+              backend/app/modules \
+              tools/cv-importer/tests \
+              tools/content-diff-native/tests \
+              --junitxml=artifacts/tests/backend-pytest.xml
 
       - name: Upload backend test report
         if: always()
@@ -88,7 +95,7 @@ jobs:
             echo "## Backend checks"
             echo ""
             echo "- Python 3.13 environment created successfully."
-            echo "- Backend pytest suite passed."
+            echo "- Backend, CV importer and content diff pytest suites passed."
           } >> "$GITHUB_STEP_SUMMARY"
 
   security:

@@ -9,7 +9,11 @@ from app.database.models.analytics_models import (
     SessionTotal,
 )
 from app.database.models.audit_models import AdminActionLog
-from app.database.models.public_models import MediaAsset, PortfolioSnapshot
+from app.database.models.public_models import (
+    MediaAsset,
+    PortfolioSnapshot,
+    PortfolioSnapshotRevision,
+)
 from app.database.models.system_models import (
     AdminContentState,
     BackupArtifact,
@@ -24,6 +28,7 @@ __all__ = [
     "ImportCandidate",
     "MediaAsset",
     "PortfolioSnapshot",
+    "PortfolioSnapshotRevision",
     "RuntimeHealthSnapshot",
     "SectionClickDaily",
     "SectionClickTotal",

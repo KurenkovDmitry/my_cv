@@ -45,3 +45,4 @@ class ImportCandidateRecord:
     created_at: str
     created_by_actor: str
     review_summary: dict[str, Any]
+    import_report: dict[str, Any] | None = None

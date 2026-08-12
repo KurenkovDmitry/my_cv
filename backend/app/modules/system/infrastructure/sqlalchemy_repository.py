@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
-
-from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models.audit_models import AdminActionLog
 from app.database.models.system_models import (
@@ -29,6 +25,9 @@ from app.modules.system.domain.repository import (
     SystemRepository,
     SystemStateNotFoundError,
 )
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _serialize_datetime(value: datetime | None) -> str | None:
@@ -37,7 +36,7 @@ def _serialize_datetime(value: datetime | None) -> str | None:
     if value is None:
         return None
 
-    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 class SqlAlchemySystemRepository:
@@ -138,9 +137,12 @@ class SqlAlchemySystemRepository:
         parse_status: str,
         created_by_actor: str,
         review_summary: dict[str, object],
+        import_report: dict[str, object],
     ) -> ImportCandidateRecord:
         """Регистрирует новый staged import candidate без немедленного commit."""
 
+        stored_review_document = dict(review_summary)
+        stored_review_document["importReport"] = import_report
         import_candidate_model = ImportCandidate(
             storage_disk=storage_disk,
             storage_path=storage_path,
@@ -148,9 +150,27 @@ class SqlAlchemySystemRepository:
             content_schema_version=content_schema_version,
             parse_status=parse_status,
             created_by_actor=created_by_actor,
-            review_summary_json=review_summary,
+            review_summary_json=stored_review_document,
         )
         self._database_session.add(import_candidate_model)
+        await self._database_session.flush()
+        await self._database_session.refresh(import_candidate_model)
+        return self._map_import_candidate_model(import_candidate_model)
+
+    async def update_import_candidate_report(
+        self,
+        import_candidate_id: str,
+        *,
+        import_report: dict[str, object],
+    ) -> ImportCandidateRecord:
+        """Заменяет защищённый report без отдельной таблицы и миграции."""
+
+        import_candidate_model = await self._get_import_candidate_model(
+            import_candidate_id=import_candidate_id,
+        )
+        stored_review_document = dict(import_candidate_model.review_summary_json)
+        stored_review_document["importReport"] = import_report
+        import_candidate_model.review_summary_json = stored_review_document
         await self._database_session.flush()
         await self._database_session.refresh(import_candidate_model)
         return self._map_import_candidate_model(import_candidate_model)
@@ -369,6 +389,8 @@ class SqlAlchemySystemRepository:
     def _map_import_candidate_model(self, import_candidate_model: ImportCandidate) -> ImportCandidateRecord:
         """Преобразует ORM-модель staged import-кандидата в доменную сущность."""
 
+        stored_review_document = dict(import_candidate_model.review_summary_json)
+        raw_import_report = stored_review_document.pop("importReport", None)
         return ImportCandidateRecord(
             import_candidate_id=str(import_candidate_model.import_candidate_id),
             parse_status=import_candidate_model.parse_status,
@@ -377,7 +399,8 @@ class SqlAlchemySystemRepository:
             checksum_sha256=import_candidate_model.checksum_sha256,
             created_at=_serialize_datetime(import_candidate_model.created_at) or "",
             created_by_actor=import_candidate_model.created_by_actor or "system",
-            review_summary=dict(import_candidate_model.review_summary_json),
+            review_summary=stored_review_document,
+            import_report=dict(raw_import_report) if isinstance(raw_import_report, dict) else None,
         )
 
 

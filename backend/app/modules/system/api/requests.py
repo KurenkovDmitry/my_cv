@@ -15,11 +15,18 @@ class CreateBackupArtifactRequest(BaseModel):
 
 
 class ImportFieldPatchRequest(BaseModel):
-    """Одно подтверждённое или вручную исправленное изменение поля."""
+    """Одно подтверждённое изменение, значение которого совпадает с candidate."""
 
     path: str = Field(min_length=1, max_length=512)
-    operation: str = Field(pattern="^(set|remove)$")
+    operation: str = Field(pattern="^(set|remove|merge)$")
     value: Any = None
+
+
+class ImportFieldDecisionRequest(BaseModel):
+    """Явное решение пользователя по одному полю Import Report."""
+
+    path: str = Field(min_length=1, max_length=512)
+    decision: str = Field(pattern="^(keep_current|replace|merge|skip)$")
 
 
 class ApplyImportCandidateRequest(BaseModel):
@@ -30,3 +37,8 @@ class ApplyImportCandidateRequest(BaseModel):
     replace_mode: str = Field(alias="replaceMode", pattern="^(full_replace|partial_replace|field_replace)$")
     sections: list[str] = Field(default_factory=list)
     fields: list[ImportFieldPatchRequest] = Field(default_factory=list, max_length=2000)
+    field_decisions: list[ImportFieldDecisionRequest] = Field(
+        default_factory=list,
+        alias="fieldDecisions",
+        max_length=2000,
+    )

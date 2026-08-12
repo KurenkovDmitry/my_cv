@@ -2,6 +2,7 @@ import { frontendEnvConfig } from "@portfolio/shared-config";
 import type {
   AdminContentStateResponse,
   AdminPublishResponse,
+  AdminSnapshotRollbackResponse,
   AnalyticsSummaryResponse,
   AuditLogListResponse,
   BackupArtifactListResponse,
@@ -15,8 +16,11 @@ import type {
   ImportCandidateFieldReviewResponse,
   ImportCandidateListResponse,
   ImportCandidateMutationResponse,
+  ImportCandidateReportResponse,
   PublicPortfolioResponse,
   RuntimeHealthResponse,
+  SnapshotRollbackRequest,
+  SnapshotVersionListResponse,
 } from "@portfolio/shared-contracts";
 import type { ContentAssetSummary } from "@portfolio/shared-types";
 import { requestAdminJson } from "./admin-auth-http-client";
@@ -29,6 +33,7 @@ export async function fetchAdminDashboardData(signal?: AbortSignal) {
     portfolioResponse,
     analyticsResponse,
     contentStateResponse,
+    snapshotVersionResponse,
     backupResponse,
     importCandidateResponse,
     runtimeHealthResponse,
@@ -49,6 +54,7 @@ export async function fetchAdminDashboardData(signal?: AbortSignal) {
       { method: "GET" },
       signal,
     ),
+    fetchSnapshotVersions(undefined, signal),
     requestAdminJson<BackupArtifactListResponse>(
       `${frontendEnvConfig.adminApiBaseUrl}/system/backups`,
       { method: "GET" },
@@ -75,6 +81,7 @@ export async function fetchAdminDashboardData(signal?: AbortSignal) {
     portfolioResponse,
     analyticsResponse,
     contentStateResponse,
+    snapshotVersionResponse,
     backupResponse,
     importCandidateResponse,
     runtimeHealthResponse,
@@ -93,6 +100,36 @@ export async function publishDraftSnapshot() {
   return requestAdminJson<AdminPublishResponse>(`${frontendEnvConfig.adminApiBaseUrl}/content/publish`, {
     method: "POST",
   });
+}
+
+/** Возвращает cursor-страницу неизменяемой истории контента. */
+export async function fetchSnapshotVersions(
+  beforeSequence?: number,
+  signal?: AbortSignal,
+): Promise<SnapshotVersionListResponse> {
+  const query = new URLSearchParams({ limit: "50" });
+  if (beforeSequence !== undefined) {
+    query.set("beforeSequence", String(beforeSequence));
+  }
+  return requestAdminJson<SnapshotVersionListResponse>(
+    `${frontendEnvConfig.adminApiBaseUrl}/content/versions?${query.toString()}`,
+    { method: "GET" },
+    signal,
+  );
+}
+
+/** Восстанавливает выбранную версию как новый draft с optimistic concurrency. */
+export async function rollbackSnapshotVersion(
+  revisionId: string,
+  requestPayload: SnapshotRollbackRequest,
+): Promise<AdminSnapshotRollbackResponse> {
+  return requestAdminJson<AdminSnapshotRollbackResponse>(
+    `${frontendEnvConfig.adminApiBaseUrl}/content/versions/${encodeURIComponent(revisionId)}/rollback`,
+    {
+      method: "POST",
+      body: JSON.stringify(requestPayload),
+    },
+  );
 }
 
 /** Загружает подтверждение или изображение в защищённое файловое хранилище. */
@@ -194,6 +231,14 @@ export async function compareImportCandidateToBackup(importCandidateId: string, 
 export async function getImportCandidateFieldReview(importCandidateId: string) {
   return requestAdminJson<ImportCandidateFieldReviewResponse>(
     `${frontendEnvConfig.adminApiBaseUrl}/system/import-candidates/${importCandidateId}/field-review`,
+    { method: "GET" },
+  );
+}
+
+/** Лениво загружает полный защищённый Import Report выбранного candidate. */
+export async function getImportCandidateReport(importCandidateId: string) {
+  return requestAdminJson<ImportCandidateReportResponse>(
+    `${frontendEnvConfig.adminApiBaseUrl}/system/import-candidates/${encodeURIComponent(importCandidateId)}/report`,
     { method: "GET" },
   );
 }

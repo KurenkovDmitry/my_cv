@@ -12,8 +12,10 @@ import type {
   ImportApplyMode,
   ImportCandidateFieldReview,
   ImportCandidateSummary,
+  ImportReport,
   PortfolioContent,
   RuntimeHealthSnapshot,
+  SnapshotVersionSummary,
 } from "@portfolio/shared-types";
 
 /**
@@ -60,6 +62,21 @@ export interface AdminSessionResponse {
 
 export interface AdminPublishResponse {
   snapshot: PublicPortfolioResponse;
+  backup: BackupArtifactSummary | null;
+}
+
+export interface SnapshotVersionListResponse {
+  items: SnapshotVersionSummary[];
+  nextBeforeSequence: number | null;
+}
+
+export interface SnapshotRollbackRequest {
+  expectedDraftChecksumSha256: string;
+}
+
+export interface AdminSnapshotRollbackResponse {
+  snapshot: PublicPortfolioResponse;
+  sourceVersion: SnapshotVersionSummary;
   backup: BackupArtifactSummary | null;
 }
 
@@ -113,16 +130,27 @@ export interface ImportCandidateFieldReviewResponse {
   fields: ImportCandidateFieldReview[];
 }
 
+export interface ImportCandidateReportResponse {
+  item: ImportCandidateSummary;
+  report: ImportReport;
+}
+
 export interface ImportCandidateFieldPatch {
   path: string;
-  operation: "set" | "remove";
+  operation: "set" | "remove" | "merge";
   value?: unknown;
+}
+
+export interface ImportCandidateFieldDecision {
+  path: string;
+  decision: "keep_current" | "replace" | "merge" | "skip";
 }
 
 export interface ImportCandidateApplyRequest {
   replaceMode: ImportApplyMode;
   sections: string[];
   fields: ImportCandidateFieldPatch[];
+  fieldDecisions: ImportCandidateFieldDecision[];
 }
 
 export interface ImportCandidateApplyResponse {
@@ -132,6 +160,9 @@ export interface ImportCandidateApplyResponse {
   replaceMode: ImportApplyMode;
   appliedSections: string[];
   appliedFields: string[];
+  reportId: string;
+  resultVersion: string;
+  requestId: string | null;
 }
 
 export interface ContentDiffResponse {

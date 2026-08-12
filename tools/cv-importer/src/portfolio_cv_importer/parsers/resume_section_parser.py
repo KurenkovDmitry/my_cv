@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 
 from portfolio_cv_importer.domain.models import ResumeEntry, ResumeSections
-from portfolio_cv_importer.normalizers.text_normalizer import PERIOD_PATTERN, normalize_extracted_line
-
+from portfolio_cv_importer.normalizers.text_normalizer import (
+    PERIOD_PATTERN,
+    normalize_extracted_line,
+)
 
 SECTION_ALIASES: dict[str, tuple[str, ...]] = {
     "summary": (
@@ -41,6 +43,7 @@ SECTION_ALIASES: dict[str, tuple[str, ...]] = {
 
 _BULLET_PATTERN = re.compile(r"^[•●▪◦*-]\s*")
 _NUMBERED_HEADING_PREFIX = re.compile(r"^(?:\d{1,2}|[ivx]{1,5})[.)\s/-]+", re.IGNORECASE)
+_PROJECT_DETAIL_LABELS = {"stack", "tech", "technologies", "technology", "стек", "технологии"}
 
 
 def split_resume_sections(extracted_lines: list[str]) -> ResumeSections:
@@ -51,10 +54,22 @@ def split_resume_sections(extracted_lines: list[str]) -> ResumeSections:
     header_lines: list[str] = []
     section_lines: dict[str, list[str]] = {}
     current_section: str | None = None
+    pending_project_detail_label: str | None = None
 
     for line in normalized_lines:
         heading_match = classify_section_heading(line)
+        if current_section == "projects" and _is_project_detail_heading(line):
+            heading_source, separator, inline_content = line.partition(":")
+            if separator and inline_content.strip():
+                section_lines.setdefault("projects", []).append(
+                    f"{heading_source.strip()}: {inline_content.strip()}",
+                )
+            else:
+                pending_project_detail_label = heading_source.strip()
+            continue
+
         if heading_match is not None:
+            pending_project_detail_label = None
             current_section, inline_content = heading_match
             section_lines.setdefault(current_section, [])
             if inline_content:
@@ -64,7 +79,13 @@ def split_resume_sections(extracted_lines: list[str]) -> ResumeSections:
         if current_section is None:
             header_lines.append(line)
         else:
-            section_lines.setdefault(current_section, []).append(line)
+            if current_section == "projects" and pending_project_detail_label is not None:
+                section_lines.setdefault(current_section, []).append(
+                    f"{pending_project_detail_label}: {line}",
+                )
+                pending_project_detail_label = None
+            else:
+                section_lines.setdefault(current_section, []).append(line)
 
     location = detect_location(header_lines)
     project_lines = section_lines.get("projects", [])
@@ -90,6 +111,18 @@ def classify_section_heading(line: str) -> tuple[str, str] | None:
         if normalized_heading in aliases:
             return section_name, inline_content.strip() if separator else ""
     return None
+
+
+def _is_project_detail_heading(line: str) -> bool:
+    """Отличает локальный подзаголовок стека от глобальной секции навыков.
+
+    Проверка применяется только внутри уже открытой секции проектов. Благодаря
+    этому `Стек` и `Технологии` остаются частью карточки проекта, тогда как
+    `Навыки` и `Technical skills` по-прежнему переключают глобальную секцию.
+    """
+
+    heading_source, _, _ = line.partition(":")
+    return _normalize_heading(heading_source) in _PROJECT_DETAIL_LABELS
 
 
 def collect_bullet_entries(section_lines: list[str]) -> list[ResumeEntry]:

@@ -20,12 +20,17 @@ COPY backend/pyproject.toml /app/backend/pyproject.toml
 COPY backend/README.md /app/backend/README.md
 COPY backend/app /app/backend/app
 COPY backend/migrations /app/backend/migrations
+COPY tools/cv-importer/pyproject.toml /app/tools/cv-importer/pyproject.toml
+COPY tools/cv-importer/src /app/tools/cv-importer/src
+COPY tools/content-diff-native/python /app/tools/content-diff-native/python
 COPY content /app/content
+COPY schemas /app/schemas
 COPY scripts /app/scripts
 COPY ["rules/custom avatars", "/app/backend/app/custom_avatars"]
 
 RUN python -m pip install --upgrade pip \
-    && python -m pip install /app/backend
+    && python -m pip install /app/tools/cv-importer /app/backend \
+    && python -c "import portfolio_cv_importer"
 
 EXPOSE 8000
 

@@ -20,8 +20,10 @@ import type {
   ImportApplyMode,
   ImportCandidateFieldReview,
   ImportCandidateSummary,
+  ImportReport,
   PortfolioContent,
   RuntimeHealthSnapshot,
+  SnapshotVersionSummary,
 } from "@portfolio/shared-types";
 import {
   applyImportCandidateToDraft,
@@ -34,9 +36,12 @@ import {
   deleteContentAsset,
   fetchAdminDashboardData,
   fetchContentAssets,
+  fetchSnapshotVersions,
   getBackupDownloadUrl,
   getImportCandidateFieldReview,
+  getImportCandidateReport,
   publishDraftSnapshot,
+  rollbackSnapshotVersion,
   saveDraftSnapshot,
   uploadContentAsset,
   uploadImportCandidate,
@@ -49,13 +54,14 @@ import {
   logoutFromAdminPanel,
 } from "./admin-auth-http-client";
 import { PortfolioContentEditor } from "./portfolio-content-editor";
+import {
+  createCandidateFieldDrafts,
+  findSensitiveImportFieldPaths,
+  reconcileCandidateSectionSelections,
+  type CandidateFieldDraft,
+} from "./import-review-state";
 
 type DashboardSourceKind = "live_api" | "preview_fallback";
-
-interface CandidateFieldDraft {
-  selected: boolean;
-  editorValue: string;
-}
 
 const SEEDED_PROOF_ASSET_IDS: Record<string, string> = {
   "certificate-api-advanced": "b4e9d13a6ae57263ee6b3ca8dd2020b3",
@@ -69,6 +75,7 @@ const SEEDED_PROFILE_ASSET_ID = "e6b61031e7c24de94cfb70f4b645c989";
 const LEGACY_INVALID_SOCIAL_PREVIEW_ASSET_ID = "5a12d533e165b0e81a4ab7f3d35ef58";
 const SEEDED_SOCIAL_PREVIEW_ASSET_ID = "5a12d533e165b0e81a4ab7f3d35ef58a";
 const SEEDED_FAVICON_ASSET_ID = "2de32610b8a3807476da3c26635ed06d";
+const IMPORT_REPORT_VISIBLE_ITEM_LIMIT = 250;
 
 /** Добавляет asset id исходным документам старого snapshot без изменения их текста. */
 function migrateSeededAssetReferences(content: PortfolioContent): PortfolioContent {
@@ -145,36 +152,9 @@ function formatReviewValue(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? "";
 }
 
-function parseReviewEditorValue(editorValue: string, originalValue: unknown): unknown {
-  if (typeof originalValue === "string") {
-    return editorValue;
-  }
-  return JSON.parse(editorValue);
-}
-
 function getSafeAdminReturnTo(): string | null {
   const returnTo = new URLSearchParams(window.location.search).get("returnTo");
   return returnTo?.startsWith("/grafana/") ? returnTo : null;
-}
-
-function mergeCandidateSelections(
-  currentSelections: Record<string, string[]>,
-  candidateItems: ImportCandidateSummary[],
-): Record<string, string[]> {
-  const nextSelections: Record<string, string[]> = {};
-
-  for (const candidateItem of candidateItems) {
-    const availableSections = candidateItem.reviewSummary.replaceableSections;
-    const currentCandidateSelection = currentSelections[candidateItem.importCandidateId] ?? [];
-    const filteredSelection = currentCandidateSelection.filter((sectionName) =>
-      availableSections.includes(sectionName),
-    );
-
-    nextSelections[candidateItem.importCandidateId] =
-      filteredSelection.length > 0 ? filteredSelection : availableSections;
-  }
-
-  return nextSelections;
 }
 
 /**
@@ -201,6 +181,9 @@ export function App() {
   const [analyticsSnapshot, setAnalyticsSnapshot] = useState<AnalyticsDashboardSnapshot>(analyticsDashboardPreview);
   const [contentState, setContentState] = useState<AdminContentStateSnapshot>(adminContentStatePreview);
   const [backupArtifacts, setBackupArtifacts] = useState<BackupArtifactSummary[]>(backupArtifactsPreview);
+  const [snapshotVersions, setSnapshotVersions] = useState<SnapshotVersionSummary[]>([]);
+  const [nextVersionBeforeSequence, setNextVersionBeforeSequence] = useState<number | null>(null);
+  const [draftChecksumSha256, setDraftChecksumSha256] = useState<string | null>(null);
   const [importCandidates, setImportCandidates] = useState<ImportCandidateSummary[]>(importCandidatesPreview);
   const [runtimeHealth, setRuntimeHealth] = useState<RuntimeHealthSnapshot>(runtimeHealthPreview);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>(adminAuditLogPreview);
@@ -209,6 +192,7 @@ export function App() {
   const [candidateSelections, setCandidateSelections] = useState<Record<string, string[]>>({});
   const [candidateFieldReviews, setCandidateFieldReviews] = useState<Record<string, ImportCandidateFieldReview[]>>({});
   const [candidateFieldDrafts, setCandidateFieldDrafts] = useState<Record<string, Record<string, CandidateFieldDraft>>>({});
+  const [candidateReports, setCandidateReports] = useState<Record<string, ImportReport>>({});
   const [currentDiff, setCurrentDiff] = useState<ContentDiffSnapshot | null>(null);
   const [mutationFeedback, setMutationFeedback] = useState<string | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -216,9 +200,11 @@ export function App() {
   const [isCreatingDraftBackup, setIsCreatingDraftBackup] = useState(false);
   const [isUploadingImportCandidate, setIsUploadingImportCandidate] = useState(false);
   const [busyBackupId, setBusyBackupId] = useState<string | null>(null);
+  const [busyRevisionId, setBusyRevisionId] = useState<string | null>(null);
   const [busyDiffKey, setBusyDiffKey] = useState<string | null>(null);
   const [busyImportActionKey, setBusyImportActionKey] = useState<string | null>(null);
   const [busyFieldReviewId, setBusyFieldReviewId] = useState<string | null>(null);
+  const [busyImportReportId, setBusyImportReportId] = useState<string | null>(null);
   const hasLocalDraftChangesRef = useRef(false);
 
   const deferredDraftContent = useDeferredValue(draftContent);
@@ -247,6 +233,7 @@ export function App() {
     portfolioResponse,
     analyticsResponse,
     contentStateResponse,
+    snapshotVersionResponse,
     backupResponse,
     importCandidateResponse,
     runtimeHealthResponse,
@@ -259,13 +246,16 @@ export function App() {
       }
       setDraftContent(migratedContent);
     }
+    setDraftChecksumSha256(portfolioResponse.contentChecksumSha256);
 
     setAnalyticsSnapshot(analyticsResponse.snapshot);
     setContentState(contentStateResponse.snapshot);
+    setSnapshotVersions(snapshotVersionResponse.items);
+    setNextVersionBeforeSequence(snapshotVersionResponse.nextBeforeSequence);
     setBackupArtifacts(backupResponse.items);
     setImportCandidates(importCandidateResponse.items);
     setCandidateSelections((currentSelections) =>
-      mergeCandidateSelections(currentSelections, importCandidateResponse.items),
+      reconcileCandidateSectionSelections(currentSelections, importCandidateResponse.items),
     );
     setRuntimeHealth(runtimeHealthResponse.snapshot);
     setAuditLogs(auditLogResponse.items);
@@ -481,6 +471,7 @@ export function App() {
     });
     hasLocalDraftChangesRef.current = false;
     setDraftContent(savedDraftResponse.payload);
+    setDraftChecksumSha256(savedDraftResponse.contentChecksumSha256);
     return savedDraftResponse;
   };
 
@@ -593,6 +584,69 @@ export function App() {
     window.open(getBackupDownloadUrl(backupId), "_blank", "noopener,noreferrer");
   };
 
+  /** Загружает следующую cursor-страницу истории, не дублируя уже показанные версии. */
+  const handleLoadMoreSnapshotVersions = async () => {
+    if (nextVersionBeforeSequence === null) {
+      return;
+    }
+
+    try {
+      const versionResponse = await fetchSnapshotVersions(nextVersionBeforeSequence);
+      setSnapshotVersions((currentVersions) => {
+        const knownRevisionIds = new Set(currentVersions.map((versionItem) => versionItem.revisionId));
+        return [
+          ...currentVersions,
+          ...versionResponse.items.filter((versionItem) => !knownRevisionIds.has(versionItem.revisionId)),
+        ];
+      });
+      setNextVersionBeforeSequence(versionResponse.nextBeforeSequence);
+    } catch (error) {
+      setMutationFeedback(error instanceof Error ? error.message : "Не удалось загрузить продолжение истории версий.");
+    }
+  };
+
+  /** Восстанавливает историческую версию только после двух явных проверок администратора. */
+  const handleSnapshotVersionRollback = async (versionItem: SnapshotVersionSummary) => {
+    if (!draftChecksumSha256) {
+      setMutationFeedback("Rollback доступен только после загрузки актуального draft из backend.");
+      return;
+    }
+    if (
+      hasLocalDraftChangesRef.current &&
+      !window.confirm("В форме есть несохранённые изменения. Отменить их и продолжить rollback?")
+    ) {
+      return;
+    }
+    if (
+      !window.confirm(
+        `Восстановить версию #${versionItem.revisionSequence} (${versionItem.snapshotKind}, ${formatDateTime(versionItem.createdAt)}) как новый draft? Текущий draft будет сохранён в backup.`,
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setBusyRevisionId(versionItem.revisionId);
+      setMutationFeedback(null);
+      const rollbackResponse = await rollbackSnapshotVersion(versionItem.revisionId, {
+        expectedDraftChecksumSha256: draftChecksumSha256,
+      });
+      hasLocalDraftChangesRef.current = false;
+      setDraftContent(rollbackResponse.snapshot.payload);
+      setDraftChecksumSha256(rollbackResponse.snapshot.contentChecksumSha256);
+      await loadDashboardData();
+      setMutationFeedback(
+        rollbackResponse.backup
+          ? `Версия #${versionItem.revisionSequence} восстановлена как новый draft; предыдущий draft сохранён в ${rollbackResponse.backup.fileName}.`
+          : `Версия #${versionItem.revisionSequence} восстановлена как новый draft.`,
+      );
+    } catch (error) {
+      setMutationFeedback(error instanceof Error ? error.message : "Не удалось выполнить rollback версии.");
+    } finally {
+      setBusyRevisionId(null);
+    }
+  };
+
   const resolvePreferredBackupId = (excludedBackupId?: string): string | null => {
     const preferredBackupIds = [
       contentState.currentBackupArtifactId,
@@ -631,15 +685,7 @@ export function App() {
       }));
       setCandidateFieldDrafts((currentDrafts) => ({
         ...currentDrafts,
-        [importCandidateId]: Object.fromEntries(
-          reviewResponse.fields.map((reviewField) => [
-            reviewField.path,
-            {
-              selected: true,
-              editorValue: formatReviewValue(reviewField.candidateValue),
-            },
-          ]),
-        ),
+        [importCandidateId]: createCandidateFieldDrafts(reviewResponse.fields, formatReviewValue),
       }));
       setMutationFeedback(`Полевой разбор готов: найдено изменений ${reviewResponse.fields.length}.`);
     } catch (error) {
@@ -647,6 +693,40 @@ export function App() {
     } finally {
       setBusyFieldReviewId(null);
     }
+  };
+
+  /** Загружает полный report только по запросу, чтобы список candidates оставался лёгким. */
+  const handleImportCandidateReport = async (importCandidateId: string) => {
+    try {
+      setBusyImportReportId(importCandidateId);
+      setMutationFeedback(null);
+      const reportResponse = await getImportCandidateReport(importCandidateId);
+      setCandidateReports((currentReports) => ({
+        ...currentReports,
+        [importCandidateId]: reportResponse.report,
+      }));
+    } catch (error) {
+      setMutationFeedback(error instanceof Error ? error.message : "Не удалось загрузить Import Report.");
+    } finally {
+      setBusyImportReportId(null);
+    }
+  };
+
+  /** Выгружает уже загруженный report отдельным JSON-артефактом без повторного API-запроса. */
+  const handleImportReportDownload = (importCandidateId: string) => {
+    const importReport = candidateReports[importCandidateId];
+    if (!importReport) {
+      return;
+    }
+    const reportBlob = new Blob([JSON.stringify(importReport, null, 2)], {
+      type: "application/json",
+    });
+    const objectUrl = URL.createObjectURL(reportBlob);
+    const downloadLink = document.createElement("a");
+    downloadLink.href = objectUrl;
+    downloadLink.download = `${importCandidateId}.portfolio.import.report.json`;
+    downloadLink.click();
+    URL.revokeObjectURL(objectUrl);
   };
 
   const updateCandidateFieldDraft = (
@@ -659,7 +739,7 @@ export function App() {
       [importCandidateId]: {
         ...(currentDrafts[importCandidateId] ?? {}),
         [path]: {
-          selected: currentDrafts[importCandidateId]?.[path]?.selected ?? false,
+          decision: currentDrafts[importCandidateId]?.[path]?.decision ?? "keep_current",
           editorValue: currentDrafts[importCandidateId]?.[path]?.editorValue ?? "",
           ...patch,
         },
@@ -673,7 +753,12 @@ export function App() {
       [importCandidateId]: Object.fromEntries(
         Object.entries(currentDrafts[importCandidateId] ?? {}).map(([path, fieldDraft]) => [
           path,
-          { ...fieldDraft, selected },
+          {
+            ...fieldDraft,
+            decision: selected
+              ? "replace"
+              : "keep_current",
+          },
         ]),
       ),
     }));
@@ -765,31 +850,38 @@ export function App() {
       return;
     }
 
-    let selectedFieldPatches: Array<{ path: string; operation: "set" | "remove"; value?: unknown }> = [];
+    let selectedFieldPatches: Array<{ path: string; operation: "set" | "remove" | "merge"; value?: unknown }> = [];
     if (replaceMode === "field_replace") {
-      try {
-        selectedFieldPatches = fieldReview
-          .filter((reviewField) => fieldDrafts[reviewField.path]?.selected)
-          .map((reviewField) => ({
+      selectedFieldPatches = fieldReview
+        .filter((reviewField) => ["replace", "merge"].includes(fieldDrafts[reviewField.path]?.decision ?? ""))
+        .map((reviewField) => {
+          const fieldDecision = fieldDrafts[reviewField.path]?.decision;
+          const patchOperation = fieldDecision === "merge" ? "merge" : reviewField.operation;
+          return {
             path: reviewField.path,
-            operation: reviewField.operation,
-            ...(reviewField.operation === "set"
-              ? {
-                  value: parseReviewEditorValue(
-                    fieldDrafts[reviewField.path]?.editorValue ?? "",
-                    reviewField.candidateValue,
-                  ),
-                }
+            operation: patchOperation,
+            ...(patchOperation === "set" || patchOperation === "merge"
+              ? { value: reviewField.candidateValue }
               : {}),
-          }));
-      } catch (error) {
-        setMutationFeedback(error instanceof Error ? `Некорректное значение поля: ${error.message}` : "Некорректное значение поля.");
-        return;
-      }
+          };
+        });
     }
 
-    if (replaceMode === "field_replace" && selectedFieldPatches.length === 0) {
-      setMutationFeedback("Для полевой замены отметьте хотя бы одно изменение.");
+    const selectedSensitiveFieldPaths = findSensitiveImportFieldPaths(
+      selectedFieldPatches.map((fieldPatch) => fieldPatch.path),
+    );
+    const replacesWholeProfile =
+      replaceMode === "full_replace" ||
+      (replaceMode === "partial_replace" && selectedSections.includes("profile"));
+
+    if (
+      (selectedSensitiveFieldPaths.length > 0 || replacesWholeProfile) &&
+      !window.confirm(
+        replacesWholeProfile
+          ? "Замена profile может изменить email, телефон, мессенджеры, адрес или профильные ссылки. Подтвердить изменение чувствительных полей?"
+          : `Вы выбрали замену контактных данных (${selectedSensitiveFieldPaths.join(", ")}). Подтвердить изменение чувствительных полей?`,
+      )
+    ) {
       return;
     }
 
@@ -797,7 +889,9 @@ export function App() {
       replaceMode === "full_replace"
         ? "Полностью заменить текущий draft содержимым import candidate? Перед заменой будет создан backup."
         : replaceMode === "field_replace"
-          ? `Применить выбранные изменения полей (${selectedFieldPatches.length})? Перед заменой будет создан backup.`
+          ? selectedFieldPatches.length > 0
+            ? `Применить выбранные изменения полей (${selectedFieldPatches.length})? Перед заменой будет создан backup.`
+            : "Сохранить решения keep current / skip без изменения draft? Backup и новая версия не создаются."
           : `Применить к draft только выбранные разделы (${selectedSections.join(", ")})? Перед заменой будет создан backup.`,
     );
 
@@ -817,6 +911,13 @@ export function App() {
         replaceMode,
         sections: replaceMode === "partial_replace" ? selectedSections : [],
         fields: replaceMode === "field_replace" ? selectedFieldPatches : [],
+        fieldDecisions:
+          replaceMode === "field_replace"
+            ? fieldReview.map((reviewField) => ({
+                path: reviewField.path,
+                decision: fieldDrafts[reviewField.path]?.decision ?? "keep_current",
+              }))
+            : [],
       });
 
       hasLocalDraftChangesRef.current = false;
@@ -832,10 +933,17 @@ export function App() {
         delete nextDrafts[importCandidateId];
         return nextDrafts;
       });
+      setCandidateReports((currentReports) => {
+        const nextReports = { ...currentReports };
+        delete nextReports[importCandidateId];
+        return nextReports;
+      });
       setMutationFeedback(
-        applyResponse.backup
-          ? `Import candidate применен (${applyResponse.replaceMode}); предыдущий draft сохранен в backup ${applyResponse.backup.fileName}.`
-          : `Import candidate применен (${applyResponse.replaceMode}).`,
+        applyResponse.replaceMode === "field_replace" && applyResponse.appliedFields.length === 0
+          ? `Решения Import Report сохранены без изменения draft (report ${applyResponse.reportId}, request ${applyResponse.requestId ?? "n/a"}).`
+          : applyResponse.backup
+            ? `Import candidate применен (${applyResponse.replaceMode}); предыдущий draft сохранен в backup ${applyResponse.backup.fileName}.`
+            : `Import candidate применен (${applyResponse.replaceMode}).`,
       );
     } catch (error) {
       setMutationFeedback(error instanceof Error ? error.message : "Не удалось применить import candidate.");
@@ -1065,6 +1173,58 @@ export function App() {
         <article className="admin-card admin-card--wide">
           <div className="admin-card__header">
             <div>
+              <h2 className="admin-card__title">История версий и rollback</h2>
+              <p className="admin-card__description">
+                Каждое сохранение, публикация, импорт и восстановление создают неизменяемую версию.
+                Rollback никогда не меняет published напрямую: выбранное состояние становится новым draft.
+              </p>
+            </div>
+          </div>
+          {snapshotVersions.length > 0 ? (
+            <div className="admin-table-like">
+              {snapshotVersions.map((versionItem) => (
+                <div key={versionItem.revisionId} className="admin-table-like__row">
+                  <div>
+                    <strong>Версия #{versionItem.revisionSequence}</strong>
+                    <p>{versionItem.snapshotKind} • {versionItem.sourceAction}</p>
+                  </div>
+                  <div>
+                    <strong>{formatDateTime(versionItem.createdAt)}</strong>
+                    <p>{versionItem.createdByActor} • {versionItem.contentChecksumSha256.slice(0, 12)}</p>
+                  </div>
+                  <div className="admin-row-actions">
+                    <button
+                      type="button"
+                      className="admin-button admin-button--ghost-danger"
+                      onClick={() => void handleSnapshotVersionRollback(versionItem)}
+                      disabled={busyRevisionId !== null || dashboardSource !== "live_api"}
+                    >
+                      {busyRevisionId === versionItem.revisionId ? "Восстанавливаю..." : "Восстановить в draft"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {nextVersionBeforeSequence !== null ? (
+                <button
+                  type="button"
+                  className="admin-button admin-button--secondary"
+                  onClick={() => void handleLoadMoreSnapshotVersions()}
+                  disabled={busyRevisionId !== null}
+                >
+                  Показать более ранние версии
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <p className="admin-card__description">
+              История появится после применения миграции и первого сохранения draft.
+            </p>
+          )}
+        </article>
+
+        <article className="admin-card admin-card--wide">
+          <div className="admin-card__header">
+            <div>
               <h2 className="admin-card__title">Аналитика по дням</h2>
               <p className="admin-card__description">
                 Графики собираются только из обезличенных агрегатов по сессиям, просмотрам и кликам.
@@ -1199,7 +1359,7 @@ export function App() {
             <div>
               <h2 className="admin-card__title">Backup registry</h2>
               <p className="admin-card__description">
-                Старые версии лежат как экспортируемые bundle-файлы, а не как история в БД.
+                Переносимые bundle-файлы дополняют историю в БД и защищают операции replace/rollback.
               </p>
             </div>
             <button
@@ -1259,14 +1419,14 @@ export function App() {
               <h2 className="admin-card__title">Import control version</h2>
               <p className="admin-card__description">
                 Импорт работает как staged review: можно сравнить с draft или backup, затем применить
-                полностью или выборочно по разделам.
+                полностью, выборочно по разделам или по отдельным полям. По умолчанию ничего не заменяется.
               </p>
             </div>
             <label className="admin-button admin-button--secondary">
               {isUploadingImportCandidate ? "Загружаю candidate..." : "Загрузить candidate"}
               <input
                 type="file"
-                accept="application/json,.json,application/pdf,.pdf,text/markdown,.md,text/plain,.txt,text/html,.html,.htm"
+                accept="application/json,.json,application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/vnd.oasis.opendocument.text,.odt,text/markdown,.md,text/plain,.txt,text/html,.html,.htm"
                 hidden
                 disabled={isUploadingImportCandidate || Boolean(busyImportActionKey)}
                 onChange={handleImportCandidateUpload}
@@ -1324,11 +1484,25 @@ export function App() {
 
           {importCandidates.map((candidateItem) => {
             const selectedSections = candidateSelections[candidateItem.importCandidateId] ?? [];
+            const importReport = candidateReports[candidateItem.importCandidateId];
+            const reportIssueGroups: Array<{
+              title: string;
+              items: ImportReport["warnings"];
+              openByDefault?: boolean;
+            }> = importReport
+              ? [
+                  { title: "Ошибки валидации", items: importReport.validationErrors, openByDefault: true },
+                  { title: "Конфликты", items: importReport.conflicts },
+                  { title: "Пропущенные поля", items: importReport.missingFields },
+                  { title: "Предупреждения", items: importReport.warnings },
+                ]
+              : [];
             const fieldReview = candidateFieldReviews[candidateItem.importCandidateId] ?? [];
             const fieldDrafts = candidateFieldDrafts[candidateItem.importCandidateId] ?? {};
+            const isResumeCandidate = candidateItem.reviewSummary.sourceType?.startsWith("resume_") === true;
             const fieldReviewSections = [...new Set(fieldReview.map((reviewField) => reviewField.section))];
             const selectedFieldCount = fieldReview.filter(
-              (reviewField) => fieldDrafts[reviewField.path]?.selected,
+              (reviewField) => ["replace", "merge"].includes(fieldDrafts[reviewField.path]?.decision ?? ""),
             ).length;
             const draftCompareKey = `candidate-draft:${candidateItem.importCandidateId}`;
             const backupCompareKey = `candidate-backup:${candidateItem.importCandidateId}`;
@@ -1368,26 +1542,56 @@ export function App() {
                     <strong>{candidateItem.reviewSummary.canReplaceFully ? "yes" : "no"}</strong>
                   </div>
                 </div>
-                <div className="admin-chip-list">
-                  {candidateItem.reviewSummary.replaceableSections.map((sectionName) => {
-                    const isSelected = selectedSections.includes(sectionName);
+                {isResumeCandidate ? (
+                  <p className="admin-card__description">
+                    Для CV доступно только безопасное применение по полям. Оно не заменяет avatar,
+                    контакты и другие значения, которых не было в исходном резюме.
+                  </p>
+                ) : (
+                  <>
+                    <div className="admin-chip-list">
+                      {candidateItem.reviewSummary.replaceableSections.map((sectionName) => {
+                        const isSelected = selectedSections.includes(sectionName);
 
-                    return (
-                      <button
-                        key={sectionName}
-                        type="button"
-                        className={`admin-chip admin-chip--toggle${isSelected ? " admin-chip--selected" : ""}`}
-                        onClick={() => toggleCandidateSection(candidateItem.importCandidateId, sectionName)}
-                      >
-                        {sectionName}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="admin-card__description">
-                  Для partial replace выбрано: {selectedSections.length > 0 ? selectedSections.join(", ") : "ничего"}.
-                </p>
+                        return (
+                          <button
+                            key={sectionName}
+                            type="button"
+                            className={`admin-chip admin-chip--toggle${isSelected ? " admin-chip--selected" : ""}`}
+                            onClick={() => toggleCandidateSection(candidateItem.importCandidateId, sectionName)}
+                          >
+                            {sectionName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="admin-card__description">
+                      Для partial replace выбрано: {selectedSections.length > 0 ? selectedSections.join(", ") : "ничего"}.
+                    </p>
+                  </>
+                )}
                 <div className="admin-field-review-toolbar">
+                  <button
+                    type="button"
+                    className="admin-button admin-button--secondary"
+                    onClick={() => void handleImportCandidateReport(candidateItem.importCandidateId)}
+                    disabled={busyImportReportId === candidateItem.importCandidateId}
+                  >
+                    {busyImportReportId === candidateItem.importCandidateId
+                      ? "Загружаю report..."
+                      : importReport
+                        ? "Обновить Import Report"
+                        : "Открыть Import Report"}
+                  </button>
+                  {importReport ? (
+                    <button
+                      type="button"
+                      className="admin-button admin-button--ghost"
+                      onClick={() => handleImportReportDownload(candidateItem.importCandidateId)}
+                    >
+                      Скачать report JSON
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="admin-button admin-button--secondary"
@@ -1402,19 +1606,21 @@ export function App() {
                   </button>
                   {fieldReview.length > 0 ? (
                     <>
-                      <button
-                        type="button"
-                        className="admin-button admin-button--ghost"
-                        onClick={() => setAllCandidateFieldsSelected(candidateItem.importCandidateId, true)}
-                      >
-                        Выбрать все
-                      </button>
+                      {!isResumeCandidate ? (
+                        <button
+                          type="button"
+                          className="admin-button admin-button--ghost"
+                          onClick={() => setAllCandidateFieldsSelected(candidateItem.importCandidateId, true)}
+                        >
+                          Заменить всё
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="admin-button admin-button--ghost"
                         onClick={() => setAllCandidateFieldsSelected(candidateItem.importCandidateId, false)}
                       >
-                        Снять все
+                        Оставить всё
                       </button>
                       <span className="admin-field-review-toolbar__count">
                         {selectedFieldCount} / {fieldReview.length}
@@ -1422,6 +1628,79 @@ export function App() {
                     </>
                   ) : null}
                 </div>
+                {importReport ? (
+                  <section className="admin-import-report" aria-label="Import Report">
+                    <div className="admin-meta-list">
+                      <div className="admin-meta-row">
+                        <span>Report</span>
+                        <strong>{importReport.reportVersion}</strong>
+                      </div>
+                      <div className="admin-meta-row">
+                        <span>Confidence</span>
+                        <strong>{Math.round(importReport.confidence.overall * 100)}%</strong>
+                      </div>
+                      <div className="admin-meta-row">
+                        <span>Missing / conflicts</span>
+                        <strong>{importReport.missingFields.length} / {importReport.conflicts.length}</strong>
+                      </div>
+                      <div className="admin-meta-row">
+                        <span>Validation errors</span>
+                        <strong>{importReport.validationErrors.length}</strong>
+                      </div>
+                      <div className="admin-meta-row">
+                        <span>Base version</span>
+                        <strong>{importReport.baseVersion?.slice(0, 16) ?? "not set"}</strong>
+                      </div>
+                    </div>
+                    <div className="admin-chip-list">
+                      {importReport.detectedSections.map((sectionName) => (
+                        <span key={sectionName} className="admin-chip">{sectionName}</span>
+                      ))}
+                    </div>
+                    {reportIssueGroups.map((issueGroup) => (
+                      <details
+                        key={issueGroup.title}
+                        className="admin-import-report__details"
+                        open={issueGroup.openByDefault && issueGroup.items.length > 0}
+                      >
+                        <summary>{issueGroup.title} ({issueGroup.items.length})</summary>
+                        <div className="admin-import-report__list">
+                          {issueGroup.items.map((issueItem, issueIndex) => (
+                            <div key={`${issueItem.code}:${issueItem.path ?? issueIndex}`}>
+                              <strong>{issueItem.code}</strong>
+                              <span>{issueItem.path ?? "document"}</span>
+                              <p>{issueItem.message}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    ))}
+                    <details className="admin-import-report__details">
+                      <summary>Provenance ({importReport.provenance.length})</summary>
+                      <div className="admin-import-report__list">
+                        {importReport.provenance.slice(0, IMPORT_REPORT_VISIBLE_ITEM_LIMIT).map((provenanceItem) => (
+                          <div key={`${provenanceItem.path}:${provenanceItem.sourceReference}`}>
+                            <strong>{provenanceItem.path}</strong>
+                            <span>{provenanceItem.sourceKind} • {provenanceItem.sourceSection}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                    <details className="admin-import-report__details">
+                      <summary>Решения по полям ({importReport.comparisons.length})</summary>
+                      <div className="admin-import-report__list">
+                        {importReport.comparisons.slice(0, IMPORT_REPORT_VISIBLE_ITEM_LIMIT).map((comparisonItem) => (
+                          <div key={comparisonItem.path}>
+                            <strong>{comparisonItem.path}</strong>
+                            <span>
+                              {comparisonItem.decision} • {comparisonItem.status} • {Math.round(comparisonItem.confidence * 100)}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </section>
+                ) : null}
                 {fieldReview.length > 0 ? (
                   <div className="admin-field-review">
                     {fieldReviewSections.map((sectionName) => (
@@ -1435,7 +1714,7 @@ export function App() {
                             .filter((reviewField) => reviewField.section === sectionName)
                             .map((reviewField) => {
                               const fieldDraft = fieldDrafts[reviewField.path] ?? {
-                                selected: false,
+                                decision: "keep_current",
                                 editorValue: formatReviewValue(reviewField.candidateValue),
                               };
 
@@ -1444,22 +1723,31 @@ export function App() {
                                   key={reviewField.path}
                                   className={`admin-field-change admin-field-change--${reviewField.changeKind}`}
                                 >
-                                  <label className="admin-field-change__choice">
-                                    <input
-                                      type="checkbox"
-                                      checked={fieldDraft.selected}
+                                  <div className="admin-field-change__choice">
+                                    <select
+                                      value={fieldDraft.decision}
                                       onChange={(event) => updateCandidateFieldDraft(
                                         candidateItem.importCandidateId,
                                         reviewField.path,
-                                        { selected: event.target.checked },
+                                        { decision: event.target.value as CandidateFieldDraft["decision"] },
                                       )}
-                                    />
+                                      aria-label={`Решение для ${reviewField.label}`}
+                                    >
+                                      <option value="keep_current">
+                                        {reviewField.hasCurrentValue ? "Оставить текущее" : "Сохранить отсутствие"}
+                                      </option>
+                                      <option value="skip">Пропустить как неподтверждённое</option>
+                                      <option value="replace">
+                                        {reviewField.operation === "remove" ? "Удалить" : "Заменить"}
+                                      </option>
+                                      {reviewField.canMerge ? <option value="merge">Объединить списки</option> : null}
+                                    </select>
                                     <span>
                                       <strong>{reviewField.label}</strong>
                                       <code>{reviewField.path}</code>
                                     </span>
                                     <em>{reviewField.changeKind}</em>
-                                  </label>
+                                  </div>
                                   <div className="admin-field-change__comparison">
                                     <div>
                                       <span>Сейчас</span>
@@ -1469,18 +1757,7 @@ export function App() {
                                       <span>После импорта</span>
                                       {reviewField.operation === "remove" ? (
                                         <p className="admin-field-change__remove">Поле будет удалено</p>
-                                      ) : (
-                                        <textarea
-                                          value={fieldDraft.editorValue}
-                                          rows={Math.min(8, Math.max(2, fieldDraft.editorValue.split("\n").length))}
-                                          onChange={(event) => updateCandidateFieldDraft(
-                                            candidateItem.importCandidateId,
-                                            reviewField.path,
-                                            { editorValue: event.target.value },
-                                          )}
-                                          aria-label={`Новое значение ${reviewField.label}`}
-                                        />
-                                      )}
+                                      ) : <pre>{formatReviewValue(reviewField.candidateValue)}</pre>}
                                     </div>
                                   </div>
                                 </article>
@@ -1514,39 +1791,46 @@ export function App() {
                     onClick={() => void handleImportCandidateApply(candidateItem.importCandidateId, "field_replace")}
                     disabled={
                       fieldReview.length === 0 ||
-                      selectedFieldCount === 0 ||
                       busyImportActionKey === fullApplyKey ||
                       busyImportActionKey === partialApplyKey ||
                       busyImportActionKey === fieldApplyKey
                     }
                   >
-                    {busyImportActionKey === fieldApplyKey ? "Применяю поля..." : "Применить отмеченные поля"}
+                    {busyImportActionKey === fieldApplyKey
+                      ? "Сохраняю решения..."
+                      : selectedFieldCount > 0
+                        ? "Применить отмеченные поля"
+                        : "Сохранить решения без замены"}
                   </button>
-                  <button
-                    type="button"
-                    className="admin-button admin-button--primary"
-                    onClick={() => void handleImportCandidateApply(candidateItem.importCandidateId, "partial_replace")}
-                    disabled={
-                      busyImportActionKey === fullApplyKey ||
-                      busyImportActionKey === partialApplyKey ||
-                      busyImportActionKey === fieldApplyKey
-                    }
-                  >
-                    {busyImportActionKey === partialApplyKey ? "Применяю..." : "Подтверждаю выборочную замену"}
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-button admin-button--ghost"
-                    onClick={() => void handleImportCandidateApply(candidateItem.importCandidateId, "full_replace")}
-                    disabled={
-                      !candidateItem.reviewSummary.canReplaceFully ||
-                      busyImportActionKey === fullApplyKey ||
-                      busyImportActionKey === partialApplyKey ||
-                      busyImportActionKey === fieldApplyKey
-                    }
-                  >
-                    {busyImportActionKey === fullApplyKey ? "Заменяю..." : "Полностью заменить"}
-                  </button>
+                  {!isResumeCandidate ? (
+                    <>
+                      <button
+                        type="button"
+                        className="admin-button admin-button--primary"
+                        onClick={() => void handleImportCandidateApply(candidateItem.importCandidateId, "partial_replace")}
+                        disabled={
+                          busyImportActionKey === fullApplyKey ||
+                          busyImportActionKey === partialApplyKey ||
+                          busyImportActionKey === fieldApplyKey
+                        }
+                      >
+                        {busyImportActionKey === partialApplyKey ? "Применяю..." : "Подтверждаю выборочную замену"}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-button admin-button--ghost"
+                        onClick={() => void handleImportCandidateApply(candidateItem.importCandidateId, "full_replace")}
+                        disabled={
+                          !candidateItem.reviewSummary.canReplaceFully ||
+                          busyImportActionKey === fullApplyKey ||
+                          busyImportActionKey === partialApplyKey ||
+                          busyImportActionKey === fieldApplyKey
+                        }
+                      >
+                        {busyImportActionKey === fullApplyKey ? "Заменяю..." : "Полностью заменить"}
+                      </button>
+                    </>
+                  ) : null}
                 </div>
               </div>
             );

@@ -23,7 +23,7 @@ def _load_preview_payload() -> dict[str, object]:
 
     preview_payload = json.loads(_get_preview_json_path().read_text(encoding="utf-8"))
     if not isinstance(preview_payload, dict):
-        raise ValueError("Preview portfolio payload must be a JSON object.")
+        raise TypeError("Preview portfolio payload must be a JSON object.")
 
     return preview_payload
 
@@ -63,4 +63,5 @@ class InMemoryContentRepository:
             content_checksum_sha256=_build_content_checksum(payload),
             updated_at="2026-08-05T12:00:00Z" if normalized_snapshot_kind == "draft" else "2026-08-05T11:45:00Z",
             payload=payload,
+            revision_id=None,
         )

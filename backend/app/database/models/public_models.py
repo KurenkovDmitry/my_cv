@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -32,6 +43,15 @@ class PortfolioSnapshot(Base):
         primary_key=True,
         default=uuid.uuid4,
         comment="Технический первичный ключ записи слепка.",
+    )
+    current_revision_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "public.portfolio_snapshot_revision.revision_id",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        comment="Immutable-версия, которая соответствует текущему содержимому слепка.",
     )
     snapshot_kind: Mapped[str] = mapped_column(
         String(32),
@@ -65,22 +85,141 @@ class PortfolioSnapshot(Base):
         default=False,
         comment="Флаг активного слепка для безопасного переключения runtime-состояния.",
     )
-    published_at: Mapped[DateTime | None] = mapped_column(
+    published_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
         comment="Момент публикации текущего слепка.",
     )
-    created_at: Mapped[DateTime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
         comment="Время создания строки слепка.",
     )
-    updated_at: Mapped[DateTime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
         comment="Время последнего изменения слепка.",
+    )
+
+
+class PortfolioSnapshotRevision(Base):
+    """Неизменяемая история сохранений draft и published snapshot.
+
+    Каждая запись содержит самостоятельную копию payload. Ограничение на
+    изменение и удаление дополнительно обеспечивается триггером миграции, а не
+    только отсутствием mutation-методов в Python-репозитории.
+    """
+
+    __tablename__ = "portfolio_snapshot_revision"
+    __table_args__ = (
+        CheckConstraint(
+            "snapshot_kind IN ('draft', 'published')",
+            name="portfolio_snapshot_revision_kind",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(published_locale_codes) = 'array'",
+            name="portfolio_snapshot_revision_locale_codes_array",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(referenced_asset_ids) = 'array'",
+            name="portfolio_snapshot_revision_asset_ids_array",
+        ),
+        Index(
+            "ix_portfolio_snapshot_revision_kind_sequence",
+            "snapshot_kind",
+            "revision_sequence",
+        ),
+        Index(
+            "ix_portfolio_snapshot_revision_checksum",
+            "content_checksum_sha256",
+        ),
+        {
+            "schema": "public",
+            "comment": "Неизменяемая история административных сохранений контента.",
+        },
+    )
+
+    revision_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        comment="Стабильный идентификатор версии для просмотра и rollback.",
+    )
+    revision_sequence: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        nullable=False,
+        unique=True,
+        comment="Глобальный монотонный номер версии для cursor-pagination.",
+    )
+    snapshot_kind: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        comment="Тип исходного сохранения: draft или published.",
+    )
+    content_schema_version: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="Версия схемы сохранённого payload.",
+    )
+    content_json: Mapped[dict[str, object]] = mapped_column(
+        JSONB,
+        nullable=False,
+        comment="Полная неизменяемая копия payload на момент операции.",
+    )
+    content_checksum_sha256: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="Контрольная сумма payload для проверки целостности.",
+    )
+    published_locale_codes: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        comment="Локали, находившиеся в snapshot на момент сохранения.",
+    )
+    referenced_asset_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        comment="Asset id версии, которые нельзя удалить до внедрения retention.",
+    )
+    source_action: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="Причина версии: draft_save, publish, import_apply или rollback.",
+    )
+    source_revision_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "public.portfolio_snapshot_revision.revision_id",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        comment="Версия-источник для операции rollback.",
+    )
+    source_reference: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="Идентификатор import candidate или другого инициатора операции.",
+    )
+    created_by_actor: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        comment="Администратор или системный процесс, создавший версию.",
+    )
+    request_id: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        comment="Идентификатор исходного HTTP-запроса для трассировки.",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        comment="Неизменяемое время создания версии.",
     )
 
 
@@ -156,13 +295,13 @@ class MediaAsset(Base):
         nullable=True,
         comment="Локализованные alt-тексты без вынесения в отдельные таблицы.",
     )
-    created_at: Mapped[DateTime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
         comment="Время регистрации ассета.",
     )
-    updated_at: Mapped[DateTime] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),

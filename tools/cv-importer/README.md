@@ -17,6 +17,8 @@ OCR не используется и не нужен. Изображения к�
 - raw `portfolio.v1` JSON;
 - bundle JSON со `snapshot.payload`;
 - PDF с текстовым слоем;
+- DOCX;
+- ODT;
 - Markdown;
 - TXT;
 - HTML.
@@ -72,7 +74,10 @@ OCR не используется и не нужен. Изображения к�
 4. Для resume-like документов backend запускает Python CLI.
 5. Python CLI вызывает `CvImportExportService`.
 6. Сервис либо читает PDF встроенным Python-экстрактором, либо делегирует в C++ binary через `PORTFOLIO_RESUME_NATIVE_PDF_BINARY`.
-7. Нормализованный `portfolio.v1` возвращается в backend и сохраняется как import candidate.
+7. DOCX и ODT читаются безопасными stdlib ZIP/XML-адаптерами без выполнения макросов и embedded objects.
+8. Нормализованный `portfolio.v1` и отдельный `portfolio.import.report.json` возвращаются в backend и сохраняются как защищённый import candidate.
+
+Import Report содержит версию и идентификатор отчёта, формат и SHA-256 digest источника, найденный layout и секции, пропущенные поля, конфликты, confidence, provenance каждого скалярного пути, предупреждения и ошибки валидации. Сам текст CV в диагностические записи не копируется.
 
 ## Независимость от шаблона
 
@@ -123,10 +128,13 @@ cmake --build ./native/build --config Release
   Рабочая директория subprocess-конвертера.
 - `RESUME_IMPORT_NATIVE_PDF_BINARY`
   Путь до собранного C++ PDF extractor.
+- `RESUME_IMPORT_TIMEOUT_SECONDS`
+  Максимальное время работы subprocess-конвертера.
+- `RESUME_IMPORT_MAX_UPLOAD_BYTES`
+  Backend-лимит исходного файла, действующий независимо от Nginx.
 
 ## Ограничения текущей версии
 
 - OCR отсутствует намеренно;
 - PDF без текстового слоя не поддерживаются;
-- DOCX и ODT пока не подключены;
 - для runtime-проверки Python CLI нужен установленный Python 3.13+.

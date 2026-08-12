@@ -1,0 +1,122 @@
+/* Сдержанное движение аватара сохраняет эмоциональный акцент во всех темах. */
+@keyframes not-found-avatar-sob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0);
+  }
+
+  38% {
+    transform: translate3d(0, 2px, 0) rotate(-0.8deg);
+  }
+
+  46% {
+    transform: translate3d(0, -1px, 0) rotate(0.8deg);
+  }
+
+  54% {
+    transform: translate3d(0, 1px, 0) rotate(-0.5deg);
+  }
+}
+
+@keyframes not-found-tear-fall {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.7);
+  }
+
+  42% {
+    opacity: 0.78;
+  }
+
+  78%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 42px, 0) scale(1);
+  }
+}
+
+/* Профессиональная тема создаёт иллюзию оседающей инженерной конструкции. */
+@keyframes not-found-professional-impact {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) rotate(0.45deg);
+  }
+
+  58% {
+    opacity: 1;
+    transform: translate3d(0, 5px, 0) rotate(-0.2deg);
+  }
+
+  76% {
+    transform: translate3d(0, -2px, 0) rotate(0.08deg);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0);
+  }
+}
+
+@keyframes not-found-grid-collapse {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8%, 0) skewY(-1deg);
+  }
+
+  100% {
+    opacity: 0.48;
+    transform: translate3d(0, 9%, 0) skewY(1.2deg);
+  }
+}
+
+@keyframes not-found-debris-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0) rotate(0);
+  }
+
+  20% {
+    opacity: 0.62;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(20px, 180px, 0) rotate(170deg);
+  }
+}
+
+/* Папирусная тема двигает только отдельные погодные слои, не сам текст. */
+@keyframes not-found-papyrus-arrival {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) rotate(-0.35deg);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0);
+  }
+}
+
+@keyframes not-found-dust-drift {
+  0% {
+    opacity: 0.18;
+    transform: translate3d(-4%, 3%, 0) scale(0.96);
+  }
+
+  100% {
+    opacity: 0.52;
+    transform: translate3d(5%, -4%, 0) scale(1.04);
+  }
+}
+
+@keyframes not-found-rain-fall {
+  0% {
+    transform: translate3d(-2%, -48%, 0);
+  }
+
+  100% {
+    transform: translate3d(3%, 34%, 0);
+  }
+}

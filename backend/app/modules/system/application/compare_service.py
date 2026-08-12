@@ -77,6 +77,7 @@ class SystemCompareService:
         import_candidate_record = await self._system_repository.get_import_candidate(import_candidate_id)
         import_candidate_document = await self._import_candidate_storage.load_candidate_document(
             import_candidate_record.storage_path,
+            expected_checksum_sha256=import_candidate_record.checksum_sha256,
         )
         import_candidate_payload = extract_portfolio_payload(import_candidate_document)
         snapshot_record = await self._content_repository.get_snapshot(snapshot_kind=snapshot_kind)
@@ -100,6 +101,7 @@ class SystemCompareService:
         backup_record = await self._system_repository.get_backup_artifact(backup_id)
         import_candidate_document = await self._import_candidate_storage.load_candidate_document(
             import_candidate_record.storage_path,
+            expected_checksum_sha256=import_candidate_record.checksum_sha256,
         )
         backup_document = await self._backup_storage.load_bundle_document(backup_record.storage_path)
 

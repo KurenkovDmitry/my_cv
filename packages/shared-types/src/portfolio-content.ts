@@ -167,8 +167,8 @@ export interface ConsentStateSnapshot {
 
 export interface BackupArtifactSummary {
   backupId: string;
-  backupKind: "export_bundle" | "pre_replace_backup" | "manual_backup";
-  snapshotKind: "draft" | "published" | "before_replace";
+  backupKind: "export_bundle" | "pre_replace_backup" | "pre_rollback_backup" | "manual_backup";
+  snapshotKind: "draft" | "published" | "before_replace" | "before_rollback";
   fileName: string;
   checksumSha256: string;
   contentSchemaVersion: string;
@@ -177,9 +177,22 @@ export interface BackupArtifactSummary {
   createdByActor: string;
 }
 
+export interface SnapshotVersionSummary {
+  revisionId: string;
+  revisionSequence: number;
+  snapshotKind: "draft" | "published";
+  contentSchemaVersion: string;
+  contentChecksumSha256: string;
+  createdAt: string;
+  createdByActor: string;
+  sourceAction: "draft_save" | "publish" | "import_apply" | "rollback" | "baseline_migration";
+  sourceRevisionId: string | null;
+  sourceReference: string | null;
+}
+
 export interface ImportCandidateSummary {
   importCandidateId: string;
-  parseStatus: "parsed" | "warning" | "failed";
+  parseStatus: "parsed" | "warning" | "invalid" | "failed";
   contentSchemaVersion: string;
   createdAt: string;
   createdByActor: string;
@@ -194,6 +207,65 @@ export interface ImportCandidateSummary {
   };
 }
 
+export interface ImportReportIssue {
+  code: string;
+  message: string;
+  path?: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface ImportReportFieldConfidence {
+  path: string;
+  score: number;
+  basis: string;
+}
+
+export interface ImportReportProvenance {
+  path: string;
+  sourceKind: string;
+  sourceSection: string;
+  sourceReference: string;
+}
+
+export interface ImportReportComparison {
+  path: string;
+  changeKind: string;
+  current: unknown;
+  imported: unknown;
+  applied?: unknown;
+  decision: "keep_current" | "replace" | "merge" | "skip";
+  status: "pending" | "resolved" | "applied" | string;
+  confidence: number;
+  provenance?: Record<string, unknown> | null;
+}
+
+export interface ImportReport {
+  reportVersion: string;
+  reportId: string;
+  source: {
+    fileName: string;
+    format: string;
+    digestSha256: string;
+    protectedReference: string;
+  };
+  baseVersion: string | null;
+  detectedLayout: string;
+  detectedSections: string[];
+  foundSections: string[];
+  missingFields: ImportReportIssue[];
+  conflicts: ImportReportIssue[];
+  confidence: {
+    overall: number;
+    fields: ImportReportFieldConfidence[];
+  };
+  provenance: ImportReportProvenance[];
+  comparisons: ImportReportComparison[];
+  warnings: ImportReportIssue[];
+  validationErrors: ImportReportIssue[];
+  status?: string | null;
+  resultVersion?: string | null;
+}
+
 export type ImportApplyMode = "full_replace" | "partial_replace" | "field_replace";
 
 export interface ImportCandidateFieldReview {
@@ -206,6 +278,7 @@ export interface ImportCandidateFieldReview {
   hasCandidateValue: boolean;
   currentValue: unknown;
   candidateValue: unknown;
+  canMerge: boolean;
 }
 
 export interface ContentDiffSummary {

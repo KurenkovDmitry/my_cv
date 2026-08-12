@@ -137,6 +137,18 @@ class Settings(BaseSettings):
     )
     resume_import_workdir: str = Field(default=".", alias="RESUME_IMPORT_WORKDIR")
     resume_import_native_pdf_binary: str = Field(default="", alias="RESUME_IMPORT_NATIVE_PDF_BINARY")
+    resume_import_timeout_seconds: int = Field(
+        default=60,
+        ge=1,
+        le=300,
+        alias="RESUME_IMPORT_TIMEOUT_SECONDS",
+    )
+    resume_import_max_upload_bytes: int = Field(
+        default=8 * 1024 * 1024,
+        ge=1024,
+        le=64 * 1024 * 1024,
+        alias="RESUME_IMPORT_MAX_UPLOAD_BYTES",
+    )
 
     @property
     def allowed_origins(self) -> list[str]:

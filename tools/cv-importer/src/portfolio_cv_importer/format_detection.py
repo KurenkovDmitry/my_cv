@@ -10,8 +10,10 @@ from portfolio_cv_importer.domain.constants import (
     PORTFOLIO_VERSION,
     SOURCE_FORMAT_PORTFOLIO_BUNDLE,
     SOURCE_FORMAT_PORTFOLIO_JSON,
+    SOURCE_FORMAT_RESUME_DOCX,
     SOURCE_FORMAT_RESUME_HTML,
     SOURCE_FORMAT_RESUME_MARKDOWN,
+    SOURCE_FORMAT_RESUME_ODT,
     SOURCE_FORMAT_RESUME_PDF,
     SOURCE_FORMAT_RESUME_TEXT,
     TARGET_FORMAT_PORTFOLIO_BUNDLE,
@@ -31,6 +33,12 @@ def detect_source_format(source_file_name: str, source_bytes: bytes) -> str:
     source_extension = Path(source_file_name).suffix.lower()
     if source_extension == ".pdf":
         return SOURCE_FORMAT_RESUME_PDF
+
+    if source_extension == ".docx":
+        return SOURCE_FORMAT_RESUME_DOCX
+
+    if source_extension == ".odt":
+        return SOURCE_FORMAT_RESUME_ODT
 
     if source_extension in {".md", ".markdown"}:
         return SOURCE_FORMAT_RESUME_MARKDOWN

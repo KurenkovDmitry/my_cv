@@ -5,7 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.settings import get_settings
 from app.middleware.request_context import RequestContextMiddleware
-from app.modules.analytics.api.router import router as analytics_router
+from app.modules.analytics.api.admin_router import router as admin_analytics_router
+from app.modules.analytics.api.router import router as public_analytics_router
 from app.modules.authentication.api.admin_guard_middleware import AdminGuardMiddleware
 from app.modules.authentication.api.router import router as authentication_router
 from app.modules.content.api.admin_router import router as admin_content_router
@@ -56,10 +57,10 @@ def create_app() -> FastAPI:
     application.include_router(projects_router, prefix="/api/public")
     application.include_router(localization_router, prefix="/api/public")
     application.include_router(content_router, prefix="/api/public")
-    application.include_router(analytics_router, prefix="/api/public")
+    application.include_router(public_analytics_router, prefix="/api/public")
     application.include_router(authentication_router, prefix="/api/admin")
     application.include_router(admin_content_router, prefix="/api/admin")
-    application.include_router(analytics_router, prefix="/api/admin")
+    application.include_router(admin_analytics_router, prefix="/api/admin")
     application.include_router(system_router, prefix="/api/admin")
 
     return application

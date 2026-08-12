@@ -23,7 +23,7 @@ def build_portfolio_payload_from_resume_sections(resume_sections: ResumeSections
     """Собирает review-ready payload, сохраняя исходные формулировки документа."""
 
     display_name, headline = detect_profile_identity(resume_sections.header_lines)
-    summary = " ".join(resume_sections.section_lines.get("summary", [])).strip() or headline
+    summary = " ".join(resume_sections.section_lines.get("summary", [])).strip()
     portfolio_payload = create_base_portfolio_payload(
         display_name_ru=display_name,
         display_name_en=display_name,
@@ -34,7 +34,7 @@ def build_portfolio_payload_from_resume_sections(resume_sections: ResumeSections
     )
     profile = portfolio_payload["profile"]
     if isinstance(profile, dict):
-        profile["summary"] = localized_text(summary or "Требуется ручная проверка профиля")
+        profile["summary"] = localized_text(summary)
         contacts = collect_contacts(resume_sections.header_lines)
         if contacts:
             profile["contacts"] = contacts
@@ -48,7 +48,10 @@ def build_portfolio_payload_from_resume_sections(resume_sections: ResumeSections
         "supportedLocales": ["ru", "en"],
         "autoDetectByRegion": {"RU": "ru"},
     }
-    portfolio_payload["seo"] = {"siteName": localized_text(display_name or "Imported CV")}
+    portfolio_payload["seo"] = {
+        "siteName": localized_text(display_name or "Imported CV"),
+        "openGraphImage": "",
+    }
     portfolio_payload["importMetadata"] = {
         "detectedLayout": resume_sections.detected_layout,
         "detectedSections": sorted(resume_sections.section_lines),
@@ -132,7 +135,6 @@ def collect_mapped_skills(resume_sections: ResumeSections) -> dict[str, object]:
         "focusAreas": _unique_strings(focus_areas)[:20],
         "groups": skill_groups,
         "proofs": proofs,
-        "proofNote": localized_text("Данные импортированы из CV и требуют подтверждения перед публикацией."),
     }
 
 

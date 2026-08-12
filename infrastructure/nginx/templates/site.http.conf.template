@@ -1,6 +1,7 @@
 server {
     listen 80 default_server;
     server_name _ ${DOMAIN_NAME};
+    charset utf-8;
 
     client_max_body_size 8m;
     add_header X-Content-Type-Options nosniff always;
@@ -80,9 +81,32 @@ server {
         try_files $uri $uri/ ${ADMIN_BASE_PATH}/index.html;
     }
 
+    # Registry публичных SPA-маршрутов: новые client routes нужно добавлять сюда,
+    # чтобы прямой переход получал 200, а неизвестный адрес — тот же shell с 404.
+    location = / {
+        root /usr/share/nginx/html/public;
+        ssi on;
+        expires -1;
+        try_files /index.html =500;
+    }
+
+    location ~* ^/projects/?$ {
+        root /usr/share/nginx/html/public;
+        ssi on;
+        expires -1;
+        try_files /index.html =500;
+    }
+
+    location = /index.html {
+        root /usr/share/nginx/html/public;
+        ssi on;
+        expires -1;
+    }
+
     location / {
         root /usr/share/nginx/html/public;
         ssi on;
-        try_files $uri $uri/ /index.html;
+        error_page 404 /index.html;
+        try_files $uri $uri/ =404;
     }
 }

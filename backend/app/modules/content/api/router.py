@@ -1,5 +1,6 @@
 """Router snapshot-модуля контента."""
 
+import json
 from html import escape
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -46,9 +47,11 @@ async def get_social_meta_fragment(
     snapshot = await content_service.get_public_snapshot()
     seo = _as_object(snapshot.payload.get("seo"))
     profile = _as_object(snapshot.payload.get("profile"))
+    person_name = _localized_text(profile.get("displayName"), "Дмитрий Куренков")
+    person_headline = _localized_text(profile.get("headline"), "Системный аналитик")
     title = _localized_text(
         seo.get("shareTitle"),
-        fallback=f"{_localized_text(profile.get('displayName'), 'Дмитрий Куренков')} — системный аналитик",
+        fallback=f"{person_name} — системный аналитик",
     )
     description = _localized_text(
         seo.get("shareDescription"),
@@ -71,11 +74,26 @@ async def get_social_meta_fragment(
         _DEFAULT_SOCIAL_PREVIEW_ASSET_ID,
     )
     stored_asset = await asset_storage.get_asset(stored_asset_id)
+    structured_person_data = {
+        "@context": "https://schema.org",
+        "@type": "Person",
+        "name": person_name,
+        "url": canonical_url,
+        "image": image_url,
+        "jobTitle": person_headline,
+        "description": description,
+        "sameAs": ["https://github.com/KurenkovDmitry"],
+    }
 
     meta_tags = [
         _meta_name("description", description),
         f'<link rel="canonical" href="{escape(canonical_url, quote=True)}" />',
         f'<link rel="icon" href="{escape(favicon_url, quote=True)}" />',
+        f'<link rel="image_src" href="{escape(image_url, quote=True)}" />',
+        _meta_name("thumbnail", image_url),
+        _meta_itemprop("name", title),
+        _meta_itemprop("description", description),
+        _meta_itemprop("image", image_url),
         _meta_property("og:type", "profile"),
         _meta_property("og:url", canonical_url),
         _meta_property("og:site_name", site_name),
@@ -102,6 +120,7 @@ async def get_social_meta_fragment(
             _meta_name("twitter:description", description),
             _meta_name("twitter:image", image_url),
             _meta_name("twitter:image:alt", "Дмитрий Куренков — системный аналитик"),
+            _structured_data_script(structured_person_data),
         ]
     )
     return HTMLResponse(
@@ -251,3 +270,20 @@ def _meta_name(name: str, content: str) -> str:
     """Формирует экранированный обычный meta-тег."""
 
     return f'<meta name="{escape(name, quote=True)}" content="{escape(content, quote=True)}" />'
+
+
+def _meta_itemprop(item_property: str, content: str) -> str:
+    """Формирует экранированный schema.org meta-тег без второго источника SEO-данных."""
+
+    return (
+        f'<meta itemprop="{escape(item_property, quote=True)}" '
+        f'content="{escape(content, quote=True)}" />'
+    )
+
+
+def _structured_data_script(payload: dict[str, object]) -> str:
+    """Сериализует JSON-LD и исключает закрытие script-тега данными из админки."""
+
+    serialized_payload = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+    safe_payload = serialized_payload.replace("<", "\\u003c")
+    return f'<script type="application/ld+json">{safe_payload}</script>'

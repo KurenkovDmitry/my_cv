@@ -2,21 +2,32 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from copy import deepcopy
+from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models.public_models import PortfolioSnapshot
-from app.modules.content.domain.entities import PortfolioSnapshotRecord
-from app.modules.content.domain.repository import ContentRepository, ContentSnapshotNotFoundError
+from app.database.models.public_models import PortfolioSnapshot, PortfolioSnapshotRevision
+from app.modules.content.domain.entities import (
+    PortfolioSnapshotRecord,
+    PortfolioSnapshotRevisionRecord,
+    SnapshotRevisionContext,
+)
+from app.modules.content.domain.repository import (
+    ContentRepository,
+    ContentSnapshotConcurrentWriteError,
+    ContentSnapshotNotFoundError,
+    ContentSnapshotRevisionNotFoundError,
+)
 
 
 def _serialize_datetime(value: datetime) -> str:
     """Нормализует datetime в UTC ISO-формат, который стабильно понимают frontend и API-контракты."""
 
-    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 class SqlAlchemyContentRepository:
@@ -59,17 +70,37 @@ class SqlAlchemyContentRepository:
         *,
         is_active: bool,
         published_at: datetime | None,
+        revision_context: SnapshotRevisionContext,
+        expected_current_checksum_sha256: str | None = None,
     ) -> PortfolioSnapshotRecord:
-        """Создаёт или обновляет единый snapshot указанного типа без немедленного commit."""
+        """Обновляет текущий snapshot и добавляет его immutable revision без commit.
+
+        Обе записи используют одну SQLAlchemy-сессию. Поэтому вызывающий
+        application-сервис либо фиксирует их вместе, либо откатывает вместе с
+        audit-записью и другими side effect текущего сценария.
+        """
 
         normalized_snapshot_kind = "draft" if snapshot_kind == "draft" else "published"
         existing_snapshot_select = (
             select(PortfolioSnapshot)
             .where(PortfolioSnapshot.snapshot_kind == normalized_snapshot_kind)
+            .with_for_update()
             .limit(1)
         )
         existing_snapshot_result = await self._database_session.execute(existing_snapshot_select)
         snapshot_model = existing_snapshot_result.scalar_one_or_none()
+
+        if expected_current_checksum_sha256 is not None:
+            actual_checksum = (
+                snapshot_model.content_checksum_sha256
+                if snapshot_model is not None
+                else ""
+            )
+            if actual_checksum != expected_current_checksum_sha256:
+                raise ContentSnapshotConcurrentWriteError(
+                    expected_checksum=expected_current_checksum_sha256,
+                    actual_checksum=actual_checksum,
+                )
 
         if snapshot_model is None:
             snapshot_model = PortfolioSnapshot(
@@ -89,11 +120,98 @@ class SqlAlchemyContentRepository:
             snapshot_model.published_locale_codes = published_locale_codes
             snapshot_model.is_active = is_active
             snapshot_model.published_at = published_at
-            snapshot_model.updated_at = func.now()
+            snapshot_model.updated_at = datetime.now(UTC)
 
         await self._database_session.flush()
         await self._database_session.refresh(snapshot_model)
+
+        revision_model = PortfolioSnapshotRevision(
+            snapshot_kind=normalized_snapshot_kind,
+            content_schema_version=content_schema_version,
+            content_json=deepcopy(payload),
+            content_checksum_sha256=content_checksum_sha256,
+            published_locale_codes=list(published_locale_codes),
+            referenced_asset_ids=sorted(set(revision_context.referenced_asset_ids)),
+            source_action=revision_context.source_action.value,
+            source_revision_id=(
+                UUID(revision_context.source_revision_id)
+                if revision_context.source_revision_id is not None
+                else None
+            ),
+            source_reference=revision_context.source_reference,
+            created_by_actor=revision_context.created_by_actor,
+            request_id=revision_context.request_id,
+        )
+        self._database_session.add(revision_model)
+        await self._database_session.flush()
+        await self._database_session.refresh(revision_model)
+        snapshot_model.current_revision_id = revision_model.revision_id
+        await self._database_session.flush()
+        await self._database_session.refresh(snapshot_model)
         return self._map_snapshot_model(snapshot_model=snapshot_model)
+
+    async def list_snapshot_revisions(
+        self,
+        *,
+        snapshot_kind: str | None,
+        limit: int,
+        before_revision_sequence: int | None,
+    ) -> list[PortfolioSnapshotRevisionRecord]:
+        """Возвращает страницу исторических версий без изменения транзакции."""
+
+        revision_select = select(PortfolioSnapshotRevision)
+        if snapshot_kind is not None:
+            revision_select = revision_select.where(
+                PortfolioSnapshotRevision.snapshot_kind == snapshot_kind,
+            )
+        if before_revision_sequence is not None:
+            revision_select = revision_select.where(
+                PortfolioSnapshotRevision.revision_sequence < before_revision_sequence,
+            )
+
+        revision_select = revision_select.order_by(
+            PortfolioSnapshotRevision.revision_sequence.desc(),
+        ).limit(limit)
+        revision_result = await self._database_session.execute(revision_select)
+        return [
+            self._map_revision_model(revision_model)
+            for revision_model in revision_result.scalars().all()
+        ]
+
+    async def get_snapshot_revision(
+        self,
+        revision_id: str,
+    ) -> PortfolioSnapshotRevisionRecord:
+        """Возвращает выбранную immutable revision или доменную not-found ошибку."""
+
+        try:
+            normalized_revision_id = UUID(revision_id)
+        except ValueError as error:
+            raise ContentSnapshotRevisionNotFoundError(
+                f"Snapshot revision '{revision_id}' was not found.",
+            ) from error
+
+        revision_select = (
+            select(PortfolioSnapshotRevision)
+            .where(PortfolioSnapshotRevision.revision_id == normalized_revision_id)
+            .limit(1)
+        )
+        revision_result = await self._database_session.execute(revision_select)
+        revision_model = revision_result.scalar_one_or_none()
+        if revision_model is None:
+            raise ContentSnapshotRevisionNotFoundError(
+                f"Snapshot revision '{revision_id}' was not found.",
+            )
+        return self._map_revision_model(revision_model)
+
+    async def is_asset_referenced_by_revision(self, asset_id: str) -> bool:
+        """Проверяет JSONB-массив ссылок через индексируемый containment-запрос."""
+
+        asset_reference_select = select(
+            func.count(PortfolioSnapshotRevision.revision_id) > 0,
+        ).where(PortfolioSnapshotRevision.referenced_asset_ids.contains([asset_id]))
+        asset_reference_result = await self._database_session.execute(asset_reference_select)
+        return bool(asset_reference_result.scalar_one())
 
     def _map_snapshot_model(self, snapshot_model: PortfolioSnapshot) -> PortfolioSnapshotRecord:
         """Преобразует ORM-модель в стабильную доменную сущность snapshot-модуля."""
@@ -104,6 +222,35 @@ class SqlAlchemyContentRepository:
             content_checksum_sha256=snapshot_model.content_checksum_sha256,
             updated_at=_serialize_datetime(snapshot_model.updated_at),
             payload=dict(snapshot_model.content_json),
+            revision_id=(
+                str(snapshot_model.current_revision_id)
+                if snapshot_model.current_revision_id is not None
+                else None
+            ),
+        )
+
+    def _map_revision_model(
+        self,
+        revision_model: PortfolioSnapshotRevision,
+    ) -> PortfolioSnapshotRevisionRecord:
+        """Отделяет ORM-представление неизменяемой версии от domain-слоя."""
+
+        return PortfolioSnapshotRevisionRecord(
+            revision_id=str(revision_model.revision_id),
+            revision_sequence=revision_model.revision_sequence,
+            snapshot_kind=revision_model.snapshot_kind,
+            content_schema_version=revision_model.content_schema_version,
+            content_checksum_sha256=revision_model.content_checksum_sha256,
+            created_at=_serialize_datetime(revision_model.created_at),
+            created_by_actor=revision_model.created_by_actor,
+            source_action=revision_model.source_action,
+            source_revision_id=(
+                str(revision_model.source_revision_id)
+                if revision_model.source_revision_id is not None
+                else None
+            ),
+            source_reference=revision_model.source_reference,
+            payload=dict(revision_model.content_json),
         )
 
 

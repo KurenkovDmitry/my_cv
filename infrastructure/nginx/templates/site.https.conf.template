@@ -15,6 +15,7 @@ server {
 server {
     listen 443 ssl http2 default_server;
     server_name ${DOMAIN_NAME} _;
+    charset utf-8;
 
     ssl_certificate /etc/letsencrypt/live/${DOMAIN_NAME}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${DOMAIN_NAME}/privkey.pem;
@@ -103,9 +104,32 @@ server {
         try_files $uri $uri/ ${ADMIN_BASE_PATH}/index.html;
     }
 
+    # Registry публичных SPA-маршрутов: новые client routes нужно добавлять сюда,
+    # чтобы прямой переход получал 200, а неизвестный адрес — тот же shell с 404.
+    location = / {
+        root /usr/share/nginx/html/public;
+        ssi on;
+        expires -1;
+        try_files /index.html =500;
+    }
+
+    location ~* ^/projects/?$ {
+        root /usr/share/nginx/html/public;
+        ssi on;
+        expires -1;
+        try_files /index.html =500;
+    }
+
+    location = /index.html {
+        root /usr/share/nginx/html/public;
+        ssi on;
+        expires -1;
+    }
+
     location / {
         root /usr/share/nginx/html/public;
         ssi on;
-        try_files $uri $uri/ /index.html;
+        error_page 404 /index.html;
+        try_files $uri $uri/ =404;
     }
 }

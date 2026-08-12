@@ -8,10 +8,15 @@ from pathlib import Path
 
 @dataclass(slots=True, frozen=True)
 class ConvertSourceToPortfolioCommand:
-    """Команда конвертации исходного документа в raw `portfolio.v1`."""
+    """Команда конвертации исходника в draft и отдельный import report.
+
+    `report_path` можно не передавать: application-сервис выберет совместимое
+    имя рядом с целевым `portfolio.v1` документом.
+    """
 
     source_path: Path
     target_path: Path
+    report_path: Path | None = None
 
 
 @dataclass(slots=True, frozen=True)

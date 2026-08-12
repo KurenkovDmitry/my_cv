@@ -54,5 +54,10 @@ class ImportCandidateStorage(Protocol):
     async def delete_candidate_document(self, storage_path: str) -> None:
         """Физически удаляет staged import candidate файл."""
 
-    async def load_candidate_document(self, storage_path: str) -> dict[str, Any]:
-        """Загружает исходный staged import candidate JSON-документ."""
+    async def load_candidate_document(
+        self,
+        storage_path: str,
+        *,
+        expected_checksum_sha256: str,
+    ) -> dict[str, Any]:
+        """Загружает staged JSON только после сверки checksum с registry."""

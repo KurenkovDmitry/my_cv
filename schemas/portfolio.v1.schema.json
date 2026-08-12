@@ -3,7 +3,21 @@
   "$id": "https://portfolio.local/schemas/portfolio.v1.schema.json",
   "title": "Portfolio v1",
   "type": "object",
-  "required": ["version", "profile", "projects", "themes", "localization", "accessibility", "seo"],
+  "required": [
+    "version",
+    "draft",
+    "needsManualReview",
+    "profile",
+    "education",
+    "projects",
+    "experience",
+    "skills",
+    "themes",
+    "localization",
+    "accessibility",
+    "legal",
+    "seo"
+  ],
   "properties": {
     "version": {
       "const": "portfolio.v1"
@@ -19,8 +33,9 @@
     },
     "profile": {
       "type": "object",
-      "required": ["displayName", "headline", "summary"],
+      "required": ["slug", "displayName", "headline", "summary", "location", "avatarAsset"],
       "properties": {
+        "slug": { "type": "string" },
         "displayName": { "$ref": "#/$defs/localizedText" },
         "headline": { "$ref": "#/$defs/localizedText" },
         "summary": { "$ref": "#/$defs/localizedText" },
@@ -80,7 +95,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "slug", "title", "summary"],
+        "required": ["id", "slug", "featured", "status", "title", "summary", "technologies", "links"],
         "properties": {
           "id": { "type": "string" },
           "slug": { "type": "string" },
@@ -113,6 +128,7 @@
     },
     "skills": {
       "type": "object",
+      "required": ["focusAreas"],
       "properties": {
         "focusAreas": { "type": "array", "items": { "type": "string" } },
         "groups": {
@@ -173,30 +189,62 @@
     },
     "localization": {
       "type": "object",
-      "required": ["defaultLocale", "supportedLocales"],
+      "required": ["defaultLocale", "supportedLocales", "autoDetectByRegion"],
       "properties": {
         "defaultLocale": { "type": "string", "enum": ["ru", "en"] },
         "supportedLocales": {
           "type": "array",
           "items": { "type": "string", "enum": ["ru", "en"] }
+        },
+        "autoDetectByRegion": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "enum": ["ru", "en"] }
         }
       }
     },
     "accessibility": {
       "type": "object",
+      "required": ["speechSynthesisEnabled", "highContrastModeEnabled", "reducedMotionPresetEnabled"],
       "properties": {
         "speechSynthesisEnabled": { "type": "boolean" },
         "highContrastModeEnabled": { "type": "boolean" },
         "reducedMotionPresetEnabled": { "type": "boolean" }
       }
     },
+    "legal": {
+      "type": "object",
+      "required": ["analyticsConsent"],
+      "properties": {
+        "analyticsConsent": {
+          "type": "object",
+          "required": [
+            "version",
+            "modalTitle",
+            "modalBodyMarkdown",
+            "acceptButtonLabel",
+            "rejectButtonLabel"
+          ],
+          "properties": {
+            "version": { "type": "string" },
+            "modalTitle": { "$ref": "#/$defs/localizedText" },
+            "modalBodyMarkdown": { "$ref": "#/$defs/localizedText" },
+            "acceptButtonLabel": { "$ref": "#/$defs/localizedText" },
+            "rejectButtonLabel": { "$ref": "#/$defs/localizedText" }
+          }
+        }
+      }
+    },
     "seo": {
       "type": "object",
-      "required": ["siteName"],
+      "required": ["siteName", "openGraphImage"],
       "properties": {
         "siteName": { "$ref": "#/$defs/localizedText" },
+        "shareTitle": { "$ref": "#/$defs/localizedText" },
+        "shareDescription": { "$ref": "#/$defs/localizedText" },
         "openGraphImage": { "type": "string" },
-        "openGraphAssetId": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
+        "openGraphAssetId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+        "faviconImage": { "type": "string" },
+        "faviconAssetId": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
       }
     }
   },

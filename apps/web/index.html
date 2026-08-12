@@ -3,18 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- Production Nginx replaces this SSI instruction with metadata from the published admin snapshot. -->
-    <!--# include virtual="/_portfolio_social_meta" -->
+    <!-- При недоступности backend Nginx SSI выводит этот статический блок вместо пустого include. -->
+    <!--# block name="portfolio_social_meta_fallback" -->
     <link rel="canonical" href="https://kurenkovdmitrii.ru/" />
     <link rel="icon" type="image/svg+xml" href="/media/favicon-blueprint-animated.svg" />
-    <link rel="shortcut icon" href="/api/public/portfolio/favicon" />
-    <link rel="apple-touch-icon" href="/media/photo_2025-04-09_22-18-09.jpg" />
     <link rel="image_src" href="https://kurenkovdmitrii.ru/media/social-preview-v1.png" />
     <meta name="description" content="Highload-архитектура, интеграции, модели данных, backend-системы и продуктовые интерфейсы." />
-    <meta name="author" content="Дмитрий Александрович Куренков" />
-    <meta name="robots" content="index,follow,max-image-preview:large" />
     <meta name="thumbnail" content="https://kurenkovdmitrii.ru/media/social-preview-v1.png" />
-    <meta name="theme-color" content="#122126" />
     <meta property="og:type" content="profile" />
     <meta property="og:url" content="https://kurenkovdmitrii.ru/" />
     <meta property="og:site_name" content="Портфолио Дмитрия Куренкова" />
@@ -28,9 +23,6 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Дмитрий Куренков — системный аналитик и highload-архитектура" />
-    <meta property="profile:first_name" content="Дмитрий" />
-    <meta property="profile:last_name" content="Куренков" />
-    <meta property="profile:username" content="KurenkovDmitry" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Дмитрий Куренков — системный аналитик" />
     <meta name="twitter:description" content="Highload-архитектура, интеграции, модели данных, backend-системы и продуктовые интерфейсы." />
@@ -52,6 +44,17 @@
         "sameAs": ["https://github.com/KurenkovDmitry"]
       }
     </script>
+    <!--# endblock -->
+    <!-- Production Nginx подставляет один набор metadata из опубликованного admin snapshot. -->
+    <!--# include virtual="/_portfolio_social_meta" stub="portfolio_social_meta_fallback" -->
+    <link rel="shortcut icon" href="/api/public/portfolio/favicon" />
+    <link rel="apple-touch-icon" href="/media/photo_2025-04-09_22-18-09.jpg" />
+    <meta name="author" content="Дмитрий Александрович Куренков" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="theme-color" content="#122126" />
+    <meta property="profile:first_name" content="Дмитрий" />
+    <meta property="profile:last_name" content="Куренков" />
+    <meta property="profile:username" content="KurenkovDmitry" />
     <title>Дмитрий Куренков - системный аналитик</title>
   </head>
   <body>

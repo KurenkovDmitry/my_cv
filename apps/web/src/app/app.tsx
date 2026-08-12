@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BrowserRouter, Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Link, matchPath, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   frontendEnvConfig,
   portfolioPreviewContent,
@@ -85,11 +85,19 @@ const PAPYRUS_ROLLER_TEXTURE_PIXELS_PER_PIXEL = 0.16;
 /** Границы фаз нужны, чтобы вал корректно фиксировался у начала и конца документа. */
 const SCROLL_START_PROGRESS_THRESHOLD = 0.002;
 const SCROLL_END_PROGRESS_THRESHOLD = 0.998;
+const INDEXABLE_ROBOTS_CONTENT = "index,follow,max-image-preview:large";
+const NOT_FOUND_ROBOTS_CONTENT = "noindex,nofollow";
 
 function resolveRouteAnalytics(pathname: string): RouteAnalyticsDescriptor {
-  return pathname === "/projects"
-    ? { routeKey: "projects", sectionKeys: ["projects_grid"] }
-    : { routeKey: "home", sectionKeys: ["hero", "experience", "projects", "skills", "education"] };
+  if (matchPath({ path: "/", end: true }, pathname)) {
+    return { routeKey: "home", sectionKeys: ["hero", "experience", "projects", "skills", "education"] };
+  }
+
+  if (matchPath({ path: "/projects", end: true }, pathname)) {
+    return { routeKey: "projects", sectionKeys: ["projects_grid"] };
+  }
+
+  return { routeKey: "not_found", sectionKeys: [] };
 }
 
 function resolveRegionalLocale(): RegionalLocaleCode {
@@ -240,7 +248,6 @@ function RoutedApp() {
   const activeRoute = useMemo(() => resolveRouteAnalytics(location.pathname), [location.pathname]);
   const shouldPromptConsent = consentService.shouldRequestConsent(consentContent, consentState);
   const isConsentAccepted = consentService.isAcceptedCurrentVersion(consentContent, consentState);
-  const isConsentRejected = consentService.isRejectedCurrentVersion(consentContent, consentState);
 
   useEffect(() => {
     const abortController = new AbortController();
@@ -276,8 +283,12 @@ function RoutedApp() {
       portfolioContent.seo.faviconImage ?? portfolioContent.profile.avatarAsset,
     );
     const absoluteFavicon = new URL(configuredFavicon, window.location.origin).toString();
-    document.title = `${localizedSiteName} - ${localizedHeadline}`;
+    const isKnownPublicRoute = activeRoute.routeKey !== "not_found";
+    document.title = isKnownPublicRoute
+      ? `${localizedSiteName} - ${localizedHeadline}`
+      : `404 — ${localeCode === "ru" ? "страница не найдена" : "page not found"}`;
     updateNamedMeta("description", shareDescription);
+    updateNamedMeta("robots", isKnownPublicRoute ? INDEXABLE_ROBOTS_CONTENT : NOT_FOUND_ROBOTS_CONTENT);
     updateOpenGraphMeta("og:title", shareTitle);
     updateOpenGraphMeta("og:description", shareDescription);
     updateOpenGraphMeta("og:site_name", localizedSiteName);
@@ -291,7 +302,7 @@ function RoutedApp() {
     updateNamedMeta("twitter:image", absoluteOpenGraphImage);
     updateIconLink("icon", absoluteFavicon);
     updateIconLink("apple-touch-icon", absoluteFavicon);
-  }, [localeCode, portfolioContent, regionalLocale]);
+  }, [activeRoute.routeKey, localeCode, portfolioContent, regionalLocale]);
 
   useEffect(() => {
     themeStorageFacade.persistPreferredTheme(themeId);
@@ -387,14 +398,6 @@ function RoutedApp() {
     }
   }, [activeRoute, isConsentAccepted, localeCode]);
 
-  useEffect(() => {
-    if (!isConsentRejected) {
-      return;
-    }
-    const closeTimeoutId = window.setTimeout(() => window.location.replace("about:blank"), 160);
-    return () => window.clearTimeout(closeTimeoutId);
-  }, [isConsentRejected]);
-
   const handleThemeChange = useCallback((nextThemeId: string) => {
     if (KNOWN_THEMES.includes(nextThemeId)) {
       analyticsService.trackActionClick(activeRoute.routeKey, "settings", "switch_theme", localeCode);
@@ -422,17 +425,6 @@ function RoutedApp() {
     utterance.lang = regionalLocale;
     window.speechSynthesis.speak(utterance);
   };
-
-  if (isConsentRejected) {
-    return (
-      <div className="site-blocked">
-        <div className="site-blocked__card">
-          <p className="site-blocked__eyebrow">{localeCode === "ru" ? "Доступ остановлен" : "Access stopped"}</p>
-          <h1>{localeCode === "ru" ? "Страница закрыта после отказа от аналитики." : "The page was closed after analytics consent was declined."}</h1>
-        </div>
-      </div>
-    );
-  }
 
   const localeOptions = [
     { code: "ru" as const, label: "RU" },
@@ -493,6 +485,7 @@ function RoutedApp() {
               content={portfolioContent}
               heroViewModel={heroViewModel}
               projectCards={projectCards}
+              focusNotFoundHeading={!shouldPromptConsent && !settingsOpen}
               onSpeakSummary={speakSummary}
               onExploreProjects={handleExploreProjects}
             />
