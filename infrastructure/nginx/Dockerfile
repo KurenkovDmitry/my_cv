@@ -43,4 +43,8 @@ COPY --from=frontend-builder /workspace/apps/admin/dist/ /usr/share/nginx/html/a
 RUN rm -f /docker-entrypoint.d/20-envsubst-on-templates.sh \
     && rm -f /etc/nginx/templates/*.template \
     && chmod +x /docker-entrypoint.d/40-render-site.sh \
-    && mkdir -p /var/www/certbot /etc/letsencrypt/live /opt/portfolio-nginx/templates
+    && mkdir -p /var/www/certbot /etc/letsencrypt/live /opt/portfolio-nginx/templates \
+    && sed -i '/^user[[:space:]]/d; s|^pid[[:space:]].*;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
+    && chown -R 101:101 /etc/nginx/conf.d /var/cache/nginx
+
+USER 101:101

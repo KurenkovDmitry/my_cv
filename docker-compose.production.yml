@@ -31,6 +31,15 @@ services:
       retries: 10
       start_period: 10s
 
+  api-storage-init:
+    image: portfolio-api:${IMAGE_TAG:-current}
+    user: "0:0"
+    network_mode: none
+    command: ["chown", "-hR", "10001:10001", "/storage/backups", "/storage/assets"]
+    volumes:
+      - portfolio-backups:/storage/backups
+      - portfolio-assets:/storage/assets
+
   api:
     image: portfolio-api:${IMAGE_TAG:-current}
     restart: unless-stopped
@@ -47,6 +56,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      api-storage-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -139,9 +150,11 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     volumes:
-      - certbot-www:/var/www/certbot
-      - letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot:ro
+      - letsencrypt:/etc/letsencrypt:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
       interval: 15s

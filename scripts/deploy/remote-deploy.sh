@@ -458,7 +458,12 @@ else
 fi
 
 log_step "Running idempotent database migrations"
-docker_compose_run_no_stdin api sh /app/scripts/deploy/run-migrations.sh
+docker_compose_run_no_stdin --no-deps api sh /app/scripts/deploy/run-migrations.sh
+
+log_step "Preparing API storage ownership"
+# Stop the old API before migrating the volumes so it cannot leave root-owned files behind.
+docker_compose stop api
+docker_compose_run_no_stdin --no-deps api-storage-init
 
 log_step "Deploying application over HTTP"
 replace_services false api grafana
@@ -482,6 +487,16 @@ ENABLE_HTTPS=false docker_compose_run_no_stdin certbot certonly \
   --email "${TARGET_LETSENCRYPT_EMAIL}" \
   --cert-name "${TARGET_DOMAIN_NAME}" \
   -d "${TARGET_DOMAIN_NAME}"
+
+log_step "Granting nginx read access to the TLS certificate"
+# Certbot preserves the private key's group and mode when renewing it.
+docker_compose_run_no_stdin --no-deps --entrypoint sh certbot -ec '
+  cd /etc/letsencrypt
+  chgrp 101 live archive "live/$1" "archive/$1"
+  chmod 0710 live archive "live/$1" "archive/$1"
+  chgrp 101 "live/$1/privkey.pem"
+  chmod 0640 "live/$1/privkey.pem"
+' sh "${TARGET_DOMAIN_NAME}"
 
 log_step "Deploying application over HTTPS"
 replace_services true nginx

@@ -31,7 +31,8 @@ function summarizeNpmAudit(report) {
 }
 
 function summarizePipAudit(report) {
-  const dependencies = Array.isArray(report) ? report : [];
+  const entries = Array.isArray(report) ? report : report?.dependencies;
+  const dependencies = Array.isArray(entries) ? entries : [];
   const total = dependencies.reduce((accumulator, dependencyItem) => {
     const currentVulnerabilities = Array.isArray(dependencyItem?.vulns) ? dependencyItem.vulns.length : 0;
     return accumulator + currentVulnerabilities;
@@ -39,8 +40,8 @@ function summarizePipAudit(report) {
 
   return {
     label: "pip-audit",
-    high: total,
-    critical: 0,
+    high: "—",
+    critical: "—",
     total,
     blockingFindings: total,
   };

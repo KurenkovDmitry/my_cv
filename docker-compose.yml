@@ -23,6 +23,15 @@ services:
     volumes:
       - redis-data:/data
 
+  api-storage-init:
+    image: python:3.13-slim
+    user: "0:0"
+    network_mode: none
+    command: ["chown", "-hR", "10001:10001", "/storage/backups", "/storage/assets"]
+    volumes:
+      - portfolio-backups:/storage/backups
+      - portfolio-assets:/storage/assets
+
   api:
     build:
       context: .
@@ -72,8 +81,12 @@ services:
       - portfolio-backups:${BACKUP_STORAGE_PATH}
       - portfolio-assets:${CONTENT_ASSET_STORAGE_PATH:-/opt/portfolio/assets}
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+      api-storage-init:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
     mem_limit: 768m
