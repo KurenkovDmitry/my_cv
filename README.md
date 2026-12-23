@@ -50,3 +50,4 @@ Graph. URL изображения содержит checksum публикации
 публикации создаётся новая версия для социальных кешей. Статический fallback —
 `apps/web/public/media/social-preview-v1.png`; favicon по умолчанию использует
 безопасную SVG-анимацию.
+
